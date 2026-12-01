@@ -328,6 +328,7 @@ let state={
   filtroDia:"todos",
   filtroAgencia:"",
   revSoloPend:false,
+  docsBsale:null, docsCargando:false, docsError:"", docsDias:2, docsSoloFalta:true, docsActualizado:0,
   statsAbierto:false,
   statsPeriodo:"mes",
   filtroFecha:"",
@@ -1060,6 +1061,7 @@ window.addEventListener("popstate",e=>{
   else if(vista==="detalle") setState({view:"detalle"});
   else if(vista==="nuevo") setState({view:"nuevo"});
   else if(vista==="revision") setState({view:"revision"});
+  else if(vista==="bsaledocs") setState({view:"bsaledocs"});
 });
 function enEspera(d){ return d.estado==="pendiente" && !!d.documentosListos; }
 function badgeDespacho(d){
@@ -1323,6 +1325,7 @@ function render(){
   state._vistaPrevia=state.view;
   if(state.view!=="detalle") state._modoEnviar=false;
   if(state.view==="nuevo"){ app.innerHTML=renderNuevo(); bindNuevo(); if(cambioVista) window.scrollTo(0,0); return; }
+  if(state.view==="bsaledocs"){ app.innerHTML=renderBsaleDocs(); bindBsaleDocs(); if(cambioVista) window.scrollTo(0,0); return; }
   if(state.view==="revision"){ app.innerHTML=renderRevision(); bindRevision(); if(cambioVista) window.scrollTo(0,0); return; }
   if(state.view==="detalle"){ app.innerHTML=renderDetalle(); bindDetalle(); if(cambioVista) window.scrollTo(0,0); return; }
   app.innerHTML=renderLista(); bindLista();
@@ -1432,6 +1435,128 @@ function chequeosRevision(d){
   c(!!String(d.telefono||"").trim(),"Teléfono");
   return {ok,faltan};
 }
+// Resumen corto de los productos del pedido para la pantalla de revisión
+function productosResumen(d){
+  const arr=(Array.isArray(d.productos)?d.productos:[]).filter(p=>p&&(p.codigo||p.descripcion));
+  return arr.map(p=>{
+    const cod=String(p.codigo||"").toUpperCase();
+    let desc=String(p.descripcion||"");
+    desc=desc.split("$")[0];                                    // cortamos precios
+    desc=desc.replace(/[—–]/g," ");
+    const mq=desc.match(/^\s*(\d{1,3})\s+/)||(cod&&desc.match(new RegExp("(?:^|\\s)(\\d{1,3})\\s+"+cod.replace(/[-]/g,"\\-"))));
+    const qty=mq?+mq[1]:1;
+    if(cod) desc=desc.split(cod).join(" ");                       // quitamos el código repetido
+    desc=desc.replace(/^\s*\d{1,3}\s+/,"").replace(/^(?:\s*\d{1,3}\s+)+/,"").replace(/[—–]/g," ").replace(/\s+\d+(?:[.,]\d+)?\s*%.*$/,"").replace(/\s+/g," ").trim();
+    return {cod,desc,qty,pesado:/^CMP\b|^CMP-/.test(cod)};
+  });
+}
+// ================== Facturas / boletas de Bsale ==================
+const WORKER_BASE="https://withered-mud-050d.luisfdelascasas24.workers.dev";
+async function cargarDocsBsale(silencioso){
+  if(state.docsCargando) return;
+  state.docsCargando=true; state.docsError="";
+  if(!silencioso) setState({});
+  try{
+    const r=await fetch(`${WORKER_BASE}/bsale-docs?dias=${state.docsDias}`,{headers:{"X-App-Secret":APP_SHARED_SECRET}});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||j.error) throw new Error(j.error||("Error "+r.status));
+    state.docsBsale=Array.isArray(j.items)?j.items:[]; state.docsActualizado=Date.now();
+  }catch(e){ state.docsError="No se pudo leer Bsale ("+(e.message||e)+")"; }
+  state.docsCargando=false;
+  if(state.view==="bsaledocs"||state.view==="lista"){ const y=window.scrollY; render(); window.scrollTo(0,y); }
+}
+const _numDoc=v=>String(v||"").replace(/\D/g,"").replace(/^0+/,"");
+// Cruza cada factura/boleta de Bsale con los despachos ya subidos a la app.
+// 1) mismo N° de documento (o la cotización de origen que Bsale referencia) -> ya está
+// 2) mismo RUT + fecha cercana + productos en común                         -> ya está (misma venta)
+// 3) mismo RUT + fecha cercana pero otros productos / sin productos          -> revisar
+// 4) nada parecido                                                           -> sin subir
+function docsBsaleAnalizados(){
+  const docs=(Array.isArray(state.docsBsale)?state.docsBsale:[]).slice().sort((a,b)=>(a.fecha||0)-(b.fecha||0)||Number(a.numero)-Number(b.numero));
+  const usados=new Set();
+  const codigosDe=d=>new Set((Array.isArray(d.productos)?d.productos:[]).map(p=>String(p&&p.codigo||"").toUpperCase()).filter(Boolean));
+  const res=docs.map(doc=>{
+    const nums=[_numDoc(doc.numero),...(doc.referencias||[]).map(_numDoc)].filter(Boolean);
+    const porNum=state.despachos.find(d=>{ const n=_numDoc(d.nDoc); return n && nums.includes(n); });
+    if(porNum){ usados.add(porNum.id); return {doc,estado:"subido",prob:porNum,motivo:"mismo N° de documento"}; }
+    const rutDoc=rutLimpio(doc.rut), fechaMs=(doc.fecha||0)*1000;
+    if(!rutDoc) return {doc,estado:"falta"};
+    const cand=state.despachos.filter(d=>rutLimpio(d.rut)===rutDoc && Math.abs((d.ts||0)-fechaMs)<4*86400000 && !usados.has(d.id));
+    const codDoc=(doc.productos||[]).map(p=>String(p.codigo||"").toUpperCase()).filter(Boolean);
+    let mejor=null, mejorR=0;
+    cand.forEach(d=>{
+      const cs=codigosDe(d); if(!cs.size||!codDoc.length) return;
+      const r=codDoc.filter(c=>cs.has(c)).length/codDoc.length;
+      if(r>mejorR){ mejorR=r; mejor=d; }
+    });
+    if(mejor && mejorR>=0.5){ usados.add(mejor.id); return {doc,estado:"subido",prob:mejor,motivo:"mismo RUT y productos"}; }
+    if(cand.length) return {doc,estado:"probable",prob:cand[0]};
+    return {doc,estado:"falta"};
+  });
+  return res.reverse();
+}
+function docsBsaleFaltantes(){ return docsBsaleAnalizados().filter(x=>x.estado==="falta").length; }
+function crearDespachoDesdeDoc(doc){
+  const f=emptyForm();
+  f.nombre=sanitizeName(String(doc.empresa||doc.cliente||"").trim());
+  f.rut=doc.rut?formatearRut(doc.rut):"";
+  f.nDoc=doc.numero||"";
+  f.telefono=doc.telefono?formatTelefonoCL(doc.telefono):"";
+  f.productos=(doc.productos||[]).filter(p=>p.codigo||p.descripcion).map(p=>({codigo:p.codigo||"",descripcion:`${p.cantidad||1} ${p.codigo||""} ${p.descripcion||""}`.replace(/\s+/g," ").trim()}));
+  irANuevo(f);
+}
+function irABsaleDocs(){
+  if(state.view==="lista") state.listScroll=window.scrollY;
+  _profundidad+=1; history.pushState({vista:"bsaledocs",prof:_profundidad},"");
+  setState({view:"bsaledocs"});
+  if(!state.docsBsale || Date.now()-state.docsActualizado>60000) cargarDocsBsale(true);
+}
+function renderBsaleDocs(){
+  const todos=docsBsaleAnalizados();
+  const falta=todos.filter(x=>x.estado==="falta").length;
+  const lista=(state.docsSoloFalta?todos.filter(x=>x.estado!=="subido"):todos).sort((a,b)=>({falta:0,probable:1,subido:2}[a.estado]-({falta:0,probable:1,subido:2}[b.estado])));
+  const fmtF=t=>t?new Date(t*1000+4*3600*1000).toLocaleDateString("es-CL",{day:"2-digit",month:"2-digit",timeZone:"UTC"}):"";
+  const card=({doc,estado,prob})=>{
+    const col=estado==="falta"?"#ef4444":estado==="probable"?"#f59e0b":"#10b981";
+    const etq=estado==="falta"?"⚠️ Sin subir a la app":estado==="probable"?`🔎 Revisar: hay un despacho de este RUT (${escapeHtml(prob.nombre||"")}${prob.nDoc?" · N° "+escapeHtml(prob.nDoc):""}) con otros productos`:"✅ Ya está en la app";
+    const prods=(doc.productos||[]);
+    const ver=prods.slice(0,5), extra=prods.length-ver.length;
+    return `<div class="section-card" style="padding:11px 12px;margin-bottom:8px;border-left:4px solid ${col};${estado==="subido"?"opacity:.6":""}">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
+        <div style="font-size:14px;font-weight:800;color:#fff;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(doc.empresa||doc.cliente||"(sin nombre)")}</div>
+        <div style="flex:none;font-size:11px;color:#9ca3af">${escapeHtml(doc.tipo.replace(/electr[oó]nica/i,"").trim()||"Doc")} ${escapeHtml(doc.numero)} · ${fmtF(doc.fecha)}</div>
+      </div>
+      <div style="font-size:12px;color:#9ca3af;margin-top:2px">🪪 ${escapeHtml(doc.rut||"s/rut")}${doc.total?` · $${Number(doc.total).toLocaleString("es-CL")}`:""}</div>
+      ${ver.length?`<div style="margin-top:6px;padding:5px 8px;background:rgba(255,255,255,.035);border-radius:10px;border-left:3px solid ${prods.some(x=>/^CMP\b/.test(x.codigo))?"#f59e0b":"rgba(255,255,255,.15)"}">
+        ${ver.map(x=>`<div style="display:flex;align-items:center;gap:6px;font-size:11px;line-height:1.7;min-width:0"><span style="flex:none;font-weight:800;color:#e5e7eb;background:rgba(255,255,255,.08);border-radius:6px;padding:0 6px">×${x.cantidad}</span><span style="flex:none;font-weight:800;color:#f59e0b">${escapeHtml(x.codigo||"s/c")}</span>${/^CMP\b/.test(x.codigo)?`<span style="flex:none;font-size:10px;font-weight:800;color:#fff;background:#b45309;border-radius:6px;padding:0 5px">⚖️ pesado</span>`:""}<span style="flex:1 1 auto;min-width:0;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(x.descripcion)}</span></div>`).join("")}
+        ${extra>0?`<div style="font-size:10px;color:#888">+${extra} producto${extra>1?"s":""} más</div>`:""}</div>`:""}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:7px">
+        <span style="font-size:11px;font-weight:800;color:${col}">${etq}</span>
+        ${estado==="subido"?"":`<button type="button" class="chip" data-doc-crear="${escapeHtml(doc.id)}" style="flex:none">➕ Crear despacho</button>`}
+      </div></div>`;
+  };
+  return `<div class="topbar" style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><button type="button" id="btnBack" class="btn-secondary" style="width:auto;padding:8px 12px">←</button><div style="font-size:17px;font-weight:800">🧾 Facturas de Bsale</div></div>
+    <div class="section-card" style="padding:12px;margin-bottom:10px">
+      <div style="font-size:13px;color:#d1d5db">${state.docsBsale?`<b style="color:${falta?"#ef4444":"#10b981"}">${falta}</b> sin subir a la app · ${todos.length} facturas/boletas en total`:"Cargando…"}</div>
+      <div class="chips" style="margin-top:10px">
+        ${[[1,"Hoy"],[2,"Hoy y ayer"],[4,"4 días"],[7,"7 días"]].map(([k,l])=>`<button type="button" class="chip ${state.docsDias===k?"active":""}" data-docs-dias="${k}">${l}</button>`).join("")}
+        <button type="button" class="chip ${state.docsSoloFalta?"active":""}" id="btnDocsSoloFalta">⚠️ Solo sin subir</button>
+        <button type="button" class="chip" id="btnDocsRefrescar">🔄</button>
+      </div>
+      <div style="font-size:11px;color:#6b7280;margin-top:8px">Compara por N° de documento (y por RUT cuando falta el N°). Las notas de crédito y documentos anulados no se muestran.</div>
+    </div>
+    ${state.docsCargando?`<div style="text-align:center;color:#9ca3af;padding:18px">⏳ Leyendo Bsale…</div>`:""}
+    ${state.docsError?`<div class="section-card" style="padding:12px;color:#fca5a5">${escapeHtml(state.docsError)}</div>`:""}
+    ${state.docsBsale&&!state.docsCargando&&!lista.length?`<div style="text-align:center;color:#10b981;padding:18px;font-weight:800">✅ Todo lo facturado ya está en la app</div>`:""}
+    ${lista.map(card).join("")}`;
+}
+function bindBsaleDocs(){
+  document.getElementById("btnBack").onclick=volverUnPaso;
+  document.getElementById("btnDocsSoloFalta").onclick=()=>setState({docsSoloFalta:!state.docsSoloFalta});
+  document.getElementById("btnDocsRefrescar").onclick=()=>cargarDocsBsale(false);
+  document.querySelectorAll("[data-docs-dias]").forEach(b=>{ b.onclick=()=>{ state.docsDias=+b.dataset.docsDias; state.docsBsale=null; cargarDocsBsale(false); }; });
+  document.querySelectorAll("[data-doc-crear]").forEach(b=>{ b.onclick=()=>{ const doc=(state.docsBsale||[]).find(x=>String(x.id)===b.dataset.docCrear); if(doc) crearDespachoDesdeDoc(doc); }; });
+}
 function irARevision(){
   if(state.view==="lista") state.listScroll=window.scrollY;
   _profundidad+=1; history.pushState({vista:"revision",prof:_profundidad},"");
@@ -1449,6 +1574,30 @@ function entregarRevisados(ids){
     dbActualizar({...d,estado:"entregado",revisado:false,editadoPor:emailActual,historial:addHistory(d,"Estado cambiado",`entregado (revisión de despacho)${emailActual?" · "+nombreDeUsuario(emailActual):""}`)});
   });
   showToast(`✅ ${ids.length} pedido${ids.length>1?"s":""} marcado${ids.length>1?"s":""} como entregado`);
+}
+// Resumen corto de cada producto del pedido para la revisión (código + descripción limpia + cantidad)
+function resumenProducto(p){
+  const cod=String(p.codigo||"").trim();
+  let desc=String(p.descripcion||"");
+  const m=desc.match(/^\s*(\d{1,3})\s+/); const cant=m?+m[1]:1;
+  desc=desc.replace(/^\s*\d{1,3}\s+/,"");
+  if(cod) desc=desc.split(cod).join(" ");
+  desc=desc.replace(/\$.*$/,"").replace(/[—–-]\s*/g," ").replace(/\s+/g," ").trim();
+  if(desc.length>34) desc=desc.slice(0,33).trim()+"…";
+  return {cod,desc,cant};
+}
+function productosRevisionHtml(d){
+  const ps=(Array.isArray(d.productos)?d.productos:[]).filter(p=>p&&(p.codigo||p.descripcion));
+  if(!ps.length) return "";
+  const vis=ps.slice(0,4).map(p=>{
+    const r=resumenProducto(p);
+    const pesado=/^CMP\b/i.test(r.cod);
+    return `<div style="display:flex;align-items:baseline;gap:6px;font-size:11px;line-height:1.35;min-width:0">`+
+      `<span style="flex:none;font-weight:800;color:${pesado?"#f59e0b":"#9ca3af"};background:${pesado?"rgba(245,158,11,.14)":"rgba(255,255,255,.06)"};border-radius:6px;padding:1px 6px">${pesado?"⚖️ ":""}${escapeHtml(r.cod||"s/c")}${r.cant>1?" ×"+r.cant:""}</span>`+
+      `<span style="color:#8b8f98;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0">${escapeHtml(r.desc)}</span></div>`;
+  }).join("");
+  const mas=ps.length>4?`<div style="font-size:11px;color:#6b7280">+${ps.length-4} más</div>`:"";
+  return `<div style="margin-top:6px;padding-top:6px;border-top:1px dashed rgba(255,255,255,.08);display:grid;gap:3px">${vis}${mas}</div>`;
 }
 function renderRevision(){
   const todos=despachosParaRevision();
@@ -1480,6 +1629,14 @@ function renderRevision(){
               <button type="button" data-rev-abrir="${d.id}" style="position:absolute;right:10px;top:10px;left:auto;width:auto;min-width:0;padding:7px 12px;font-size:12px;font-weight:700;color:#fff;background:#2a2b30;border:1px solid rgba(255,255,255,.15);border-radius:10px;backdrop-filter:none">Abrir</button>
               <div style="font-weight:800;font-size:15px;line-height:1.25;word-break:break-word">${escapeHtml(d.nombre||"(sin nombre)")}</div>
               <div style="font-size:12px;color:#aaa;margin-top:3px;line-height:1.4;word-break:break-word">${d.rut?escapeHtml(d.rut)+" · ":""}${escapeHtml(getAgencyLabel(d)||"-")} · ${d.destino==="provincia"?"📦 Región":"🏢 Oficina"}${d.direccionDestino?" · "+escapeHtml(d.direccionDestino):""}</div>
+              ${(()=>{
+                const pr=productosResumen(d); if(!pr.length) return "";
+                const ver=pr.slice(0,4), extra=pr.length-ver.length;
+                return `<div style="margin-top:7px;padding:6px 8px;background:rgba(255,255,255,.035);border-radius:10px;border-left:3px solid ${pr.some(x=>x.pesado)?"#f59e0b":"rgba(255,255,255,.15)"}">
+                  ${ver.map(x=>`<div style="display:flex;align-items:center;gap:6px;font-size:11px;line-height:1.7;min-width:0"><span style="flex:none;font-weight:800;color:#e5e7eb;background:rgba(255,255,255,.08);border-radius:6px;padding:0 6px">×${x.qty}</span><span style="flex:none;font-weight:800;color:#f59e0b">${escapeHtml(x.cod||"s/c")}</span>${x.pesado?`<span style="flex:none;font-size:10px;font-weight:800;color:#fff;background:#b45309;border-radius:6px;padding:0 5px">⚖️ pesado</span>`:""}<span style="flex:1 1 auto;min-width:0;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(x.desc)}</span></div>`).join("")}
+                  ${extra>0?`<div style="font-size:10px;color:#888">+${extra} producto${extra>1?"s":""} más</div>`:""}
+                </div>`;
+              })()}
               <div style="margin-top:6px;font-size:11px;line-height:1.8">${faltan?ch.faltan.map(t=>`<span style="display:inline-block;color:#ef4444;background:rgba(239,68,68,.12);border-radius:8px;padding:2px 8px;margin-right:4px;font-weight:800">⚠️ Falta ${t}</span>`).join(""):`<span style="color:#10b981;font-weight:800">✅ Datos completos</span>`}</div>
             </div>`;
           }).join("")}
@@ -1536,6 +1693,10 @@ function renderLista(){
       <div class="dashboard-card"><div class="dashboard-num" style="color:#10b981">${dash.sinTicket}</div><div class="dashboard-lbl">Entregados sin ticket</div><div class="dashboard-hint">Falta comprobante</div></div>
     </div>
 
+    ${(()=>{
+      const f=state.docsBsale?docsBsaleFaltantes():null;
+      return `<button type="button" id="btnIrBsaleDocs" class="btn-secondary" style="width:100%;margin-bottom:10px;padding:13px;font-size:14px;${f?"border-color:#ef4444;color:#fca5a5":""}">🧾 Facturas de Bsale${f===null?"":f?` · ⚠️ ${f} sin subir`:" · ✅ al día"}</button>`;
+    })()}
     ${(()=>{
       const n=despachosParaRevision().length;
       return `<button type="button" id="btnIrRevision" class="btn-primary" style="width:100%;margin-bottom:12px;padding:14px;font-size:15px">✅ Revisión antes de despachar${n?` · ${n} empacado${n>1?"s":""}`:""}</button>`;
@@ -1654,6 +1815,8 @@ function bindLista(){
     },220);
   };
   const bRev=document.getElementById("btnIrRevision"); if(bRev) bRev.onclick=irARevision;
+  const bDocs=document.getElementById("btnIrBsaleDocs"); if(bDocs) bDocs.onclick=irABsaleDocs;
+  if(!state.docsBsale && !state.docsError && !state.docsCargando && window._auth && window._auth.currentUser) setTimeout(()=>cargarDocsBsale(true),400);
   const stT=document.getElementById("btnStatsToggle"); if(stT) stT.onclick=()=>setState({statsAbierto:!state.statsAbierto});
   document.querySelectorAll("[data-stats-periodo]").forEach(el=>{ el.onclick=()=>setState({statsPeriodo:el.dataset.statsPeriodo}); });
   document.getElementById("btnHoy").onclick=()=>setState({filtroDia:state.filtroDia==="hoy"?"todos":"hoy",filtroFecha:""});
