@@ -1533,17 +1533,18 @@ function renderBsaleDocs(){
   const todos=docsBsaleAnalizados();
   const falta=todos.filter(x=>x.estado==="falta").length;
   const ord={falta:0,probable:1,subido:2,descartado:3};
-  const lista=(state.docsSoloFalta?todos.filter(x=>x.estado==="falta"||x.estado==="probable"):todos).sort((a,b)=>ord[a.estado]-ord[b.estado]);
+  const lista=todos.slice().sort((a,b)=>ord[a.estado]-ord[b.estado]);
+  const pendiente=x=>x.estado==="falta"||x.estado==="probable";
   const fmtF=t=>t?new Date(t*1000+4*3600*1000).toLocaleDateString("es-CL",{day:"2-digit",month:"2-digit",timeZone:"UTC"}):"";
   const card=({doc,estado,prob,motivo})=>{
     const col=estado==="falta"?"#ef4444":estado==="probable"?"#f59e0b":estado==="descartado"?"#6b7280":"#10b981";
     const etq=estado==="falta"?"⚠️ Sin subir a la app":estado==="probable"?`🔎 Revisar: hay un despacho de este RUT (${escapeHtml(prob.nombre||"")}${prob.nDoc?" · N° "+escapeHtml(prob.nDoc):""}) con otros productos`:estado==="descartado"?"✔ No requiere despacho":"✅ Ya está en la app";
     const hh=doc.hora?new Date(doc.hora*1000).toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit",timeZone:"America/Santiago",hour12:false}):"";
     const tarde=!!hh&&hh>="17:30"&&(estado==="falta"||estado==="probable");
-    const cruce=estado==="subido"&&prob&&motivo==="productos"?`<div style="font-size:11px;color:#9ca3af;margin-top:5px">↳ Cruzado por RUT y productos con: <b style="color:#d1d5db">${escapeHtml(prob.nombre||"")}</b>${prob.nDoc?" · N° "+escapeHtml(prob.nDoc):""} <button type="button" class="chip" data-doc-abrir="${prob.id}" style="padding:2px 8px;font-size:11px">Abrir</button></div>`:"";
+    const cruce=estado==="subido"&&prob?`<div style="font-size:11px;color:#9ca3af;margin-top:5px">↳ Cruzado ${motivo==="productos"?"por RUT y productos":"por N° de documento / cotización de origen"} con: <b style="color:#d1d5db">${escapeHtml(prob.nombre||"")}</b>${prob.nDoc?" · N° "+escapeHtml(prob.nDoc):""} <button type="button" class="chip" data-doc-abrir="${prob.id}" style="padding:2px 8px;font-size:11px">Abrir</button></div>`:"";
     const prods=(doc.productos||[]);
     const ver=prods.slice(0,5), extra=prods.length-ver.length;
-    return `<div class="section-card" style="padding:11px 12px;margin-bottom:8px;border-left:4px solid ${col};${estado==="subido"?"opacity:.6":""}">
+    return `<div class="section-card doc-card" data-pend="${estado==="falta"||estado==="probable"?1:0}" data-q="${escapeHtml(normalizeText([doc.empresa,doc.cliente,doc.rut,doc.numero,...(doc.productos||[]).map(x=>x.codigo)].join(" ")))}" style="padding:11px 12px;margin-bottom:8px;border-left:4px solid ${col};${estado==="subido"?"opacity:.6":""}">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
         <div style="font-size:14px;font-weight:800;color:#fff;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(doc.empresa||doc.cliente||"(sin nombre)")}</div>
         <div style="flex:none;font-size:11px;color:#9ca3af">${escapeHtml(doc.tipo.replace(/electr[oó]nica/i,"").trim()||"Doc")} ${escapeHtml(doc.numero)} · ${fmtF(doc.fecha)}</div>
@@ -1567,16 +1568,22 @@ function renderBsaleDocs(){
         <button type="button" class="chip ${state.docsSoloFalta?"active":""}" id="btnDocsSoloFalta">⚠️ Solo pendientes</button>
         <button type="button" class="chip" id="btnDocsRefrescar">🔄</button>
       </div>
+      <input id="docsBuscar" type="search" placeholder="🔍 Buscar cliente, RUT, N° o código…" autocomplete="off" style="width:100%;margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--line2,#333);background:rgba(255,255,255,.04);color:#fff;font-size:14px">
       <div style="font-size:11px;color:#6b7280;margin-top:8px">Compara por N° de documento (y por RUT cuando falta el N°). Las notas de crédito y documentos anulados no se muestran.</div>
     </div>
     ${state.docsCargando?`<div style="text-align:center;color:#9ca3af;padding:18px">⏳ Leyendo Bsale…</div>`:""}
     ${state.docsError?`<div class="section-card" style="padding:12px;color:#fca5a5">${escapeHtml(state.docsError)}</div>`:""}
-    ${state.docsBsale&&!state.docsCargando&&!lista.length?`<div style="text-align:center;color:#10b981;padding:18px;font-weight:800">✅ Todo lo facturado ya está en la app</div>`:""}
+    ${state.docsBsale&&!state.docsCargando&&!lista.filter(x=>!state.docsSoloFalta||pendiente(x)).length?`<div style="text-align:center;color:#10b981;padding:18px;font-weight:800">✅ Todo lo facturado ya está en la app</div>`:""}
     ${lista.map(card).join("")}`;
 }
 function bindBsaleDocs(){
   document.getElementById("btnBack").onclick=volverUnPaso;
   document.getElementById("btnDocsSoloFalta").onclick=()=>setState({docsSoloFalta:!state.docsSoloFalta});
+  const inp=document.getElementById("docsBuscar");
+  if(inp){
+    const filtrar=()=>{ state._docsQ=inp.value; const q=normalizeText(inp.value); document.querySelectorAll(".doc-card").forEach(c=>{ c.style.display=q?(c.dataset.q.includes(q)?"":"none"):((state.docsSoloFalta&&c.dataset.pend!=="1")?"none":""); }); };
+    inp.oninput=filtrar; if(state._docsQ) inp.value=state._docsQ; filtrar();
+  }
   document.getElementById("btnDocsRefrescar").onclick=()=>cargarDocsBsale(false);
   document.querySelectorAll("[data-docs-dias]").forEach(b=>{ b.onclick=()=>{ state.docsDias=+b.dataset.docsDias; state.docsBsale=null; cargarDocsBsale(false); }; });
   document.querySelectorAll("[data-doc-desc]").forEach(b=>{ b.onclick=()=>{ const v=b.dataset.v==="1"; if(v && !confirm("¿Marcar esta venta como que NO requiere despacho (ej. retiro en bodega / mostrador)?")) return; descartarDoc(b.dataset.docDesc,v); }; });
