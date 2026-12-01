@@ -1486,7 +1486,10 @@ function docsBsaleAnalizados(){
   const esBoleta=d=>/boleta/i.test(d.tipo||"")||[39,41].includes(Number(d.codigoSii));
   const docs=(Array.isArray(state.docsBsale)?state.docsBsale:[]).filter(d=>state.docsBoletas||!esBoleta(d)).slice().sort((a,b)=>(a.fecha||0)-(b.fecha||0)||Number(a.numero)-Number(b.numero));
   const usados=new Set();
-  const codigosDe=d=>new Set((Array.isArray(d.productos)?d.productos:[]).map(p=>String(p&&p.codigo||"").toUpperCase()).filter(Boolean));
+  // Códigos normalizados (sin guiones/espacios/símbolos). Se busca en el código Y en la descripción
+  // del producto guardado, por si la app lo guardó dentro del texto ("1 EVP-0011 AÑO 2016…").
+  const nc=x=>String(x||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+  const textoProductos=d=>nc((Array.isArray(d.productos)?d.productos:[]).map(p=>typeof p==="string"?p:`${p&&p.codigo||""} ${p&&p.descripcion||""}`).join(" "));
   const res=docs.map(doc=>{
     if(state.docsDescartados&&state.docsDescartados[doc.id]) return {doc,estado:"descartado"};
     const nums=[_numDoc(doc.numero),...(doc.referencias||[]).map(_numDoc)].filter(Boolean);
@@ -1498,8 +1501,8 @@ function docsBsaleAnalizados(){
     if(porNum){ usados.add(porNum.id); return {doc,estado:"subido",prob:porNum,motivo:"num"}; }
     if(!rutDoc) return {doc,estado:"falta"};
     const cand=state.despachos.filter(d=>{ const dt=(d.ts||0)-fechaMs; return rutLimpio(d.rut)===rutDoc && dt>-86400000 && dt<3*86400000 && !usados.has(d.id); });
-    const codDoc=[...new Set((doc.productos||[]).map(p=>String(p.codigo||"").toUpperCase()).filter(Boolean))];
-    const igual=codDoc.length && cand.find(d=>{ const cs=codigosDe(d); return cs.size && codDoc.every(c=>cs.has(c)); });
+    const codDoc=[...new Set((doc.productos||[]).map(p=>nc(p.codigo)).filter(Boolean))];
+    const igual=codDoc.length && cand.find(d=>{ const t=textoProductos(d); return t && codDoc.every(c=>t.includes(c)); });
     if(igual){ usados.add(igual.id); return {doc,estado:"subido",prob:igual,motivo:"productos"}; }
     if(cand.length) return {doc,estado:"probable",prob:cand[0]};
     return {doc,estado:"falta"};
@@ -1542,7 +1545,7 @@ function renderBsaleDocs(){
   const fmtF=t=>t?new Date(t*1000+4*3600*1000).toLocaleDateString("es-CL",{day:"2-digit",month:"2-digit",timeZone:"UTC"}):"";
   const card=({doc,estado,prob,motivo})=>{
     const col=estado==="falta"?"#ef4444":estado==="probable"?"#f59e0b":estado==="descartado"?"#6b7280":"#10b981";
-    const etq=estado==="falta"?"⚠️ Sin subir a la app":estado==="probable"?`🔎 Revisar: este cliente (mismo RUT) tiene un despacho reciente con otros productos: ${escapeHtml(prob.nombre||"")}${prob.nDoc?" · N° "+escapeHtml(prob.nDoc):""}`:estado==="descartado"?"✔ No requiere despacho":"✅ Ya está en la app";
+    const etq=estado==="falta"?"⚠️ Sin subir a la app":estado==="probable"?`🔎 Revisar: este cliente (mismo RUT) tiene un despacho reciente: ${escapeHtml(prob.nombre||"")}${prob.nDoc?" · N° "+escapeHtml(prob.nDoc):""}. Códigos en el despacho: <b>${escapeHtml((Array.isArray(prob.productos)?prob.productos:[]).map(p=>p&&p.codigo).filter(Boolean).join(", ")||"ninguno")}</b> · en la factura: <b>${escapeHtml((doc.productos||[]).map(p=>p.codigo).filter(Boolean).join(", ")||"ninguno")}</b>`:estado==="descartado"?"✔ No requiere despacho":"✅ Ya está en la app";
     const hh=doc.hora?new Date(doc.hora*1000).toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit",timeZone:"America/Santiago",hour12:false}):"";
     const tarde=!!hh&&hh>="17:30"&&(estado==="falta"||estado==="probable");
     const cruce=estado==="subido"&&prob?`<div style="font-size:11px;color:#9ca3af;margin-top:5px">↳ Cruzado ${motivo==="productos"?"por RUT y productos":"por N° de documento y RUT"} con: <b style="color:#d1d5db">${escapeHtml(prob.nombre||"")}</b>${prob.nDoc?" · N° "+escapeHtml(prob.nDoc):""} <button type="button" class="chip" data-doc-abrir="${prob.id}" style="padding:2px 8px;font-size:11px">Abrir</button></div>`:"";
