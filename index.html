@@ -941,12 +941,12 @@ function initStorage(){
     try{ window._db.ref("bsaleVinculos").on("value",snap=>{
       state.docsVinculos=snap.val()||{};
       try{localStorage.setItem("docsVinc",JSON.stringify(state.docsVinculos));}catch{}
-      if(state.view==="bsaledocs"||state.view==="lista") render();
+      refrescarVistaDocs();
     }); }catch(e){}
     try{ window._db.ref("bsaleDescartados").on("value",snap=>{
       const v=snap.val()||{}; state.docsDescartados={...state.docsDescartados,...v};
       try{localStorage.setItem("docsDesc",JSON.stringify(state.docsDescartados));}catch{}
-      if(state.view==="bsaledocs"||state.view==="lista") render();
+      refrescarVistaDocs();
     }); }catch(e){}
     window._db.ref("despachos").on("value",snap=>{
       const val=snap.val();
@@ -1461,6 +1461,20 @@ function productosResumen(d){
   });
 }
 // ================== Facturas / boletas de Bsale ==================
+// Texto del botón de la pantalla principal (se parcha solo ese botón, sin redibujar la lista)
+function textoBtnBsale(){
+  const f=state.docsBsale?docsBsaleFaltantes():null;
+  return `🧾 Facturas de Bsale${f===null?"":f?` · ⚠️ ${f} sin subir`:" · ✅ al día"}`;
+}
+function refrescarVistaDocs(){
+  if(state.view==="bsaledocs"){ const y=window.scrollY; render(); window.scrollTo(0,y); return; }
+  if(state.view==="lista"){
+    const b=document.getElementById("btnIrBsaleDocs"); if(!b) return;
+    b.textContent=textoBtnBsale();
+    const f=state.docsBsale?docsBsaleFaltantes():0;
+    b.style.borderColor=f?"#ef4444":""; b.style.color=f?"#fca5a5":"";
+  }
+}
 const WORKER_BASE="https://withered-mud-050d.luisfdelascasas24.workers.dev";
 async function cargarDocsBsale(silencioso){
   if(state.docsCargando) return;
@@ -1473,10 +1487,11 @@ async function cargarDocsBsale(silencioso){
     state.docsBsale=Array.isArray(j.items)?j.items:[]; state.docsActualizado=Date.now();
   }catch(e){ state.docsError="No se pudo leer Bsale ("+(e.message||e)+")"; }
   state.docsCargando=false;
-  if(state.view==="bsaledocs"||state.view==="lista"){ const y=window.scrollY; render(); window.scrollTo(0,y); }
+  refrescarVistaDocs();
 }
 // Refresco automático: cada 3 minutos y cada vez que se vuelve a abrir la app
-setInterval(()=>{ if(window._auth&&window._auth.currentUser&&!document.hidden) cargarDocsBsale(true); },180000);
+const _escribiendo=()=>{ const a=document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
+setInterval(()=>{ if(window._auth&&window._auth.currentUser&&!document.hidden&&!_escribiendo()) cargarDocsBsale(true); },180000);
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden && window._auth&&window._auth.currentUser && Date.now()-state.docsActualizado>30000) cargarDocsBsale(true); });
 const _numDoc=v=>String(v||"").replace(/\D/g,"").replace(/^0+/,"");
 // Cruza cada factura/boleta de Bsale con los despachos ya subidos a la app.
@@ -1487,14 +1502,21 @@ const _numDoc=v=>String(v||"").replace(/\D/g,"").replace(/^0+/,"");
 // 4) nada parecido                                                      -> sin subir
 // Ventana de fecha: el despacho puede subirse desde 1 día antes (cotización) hasta 3 días después
 // (facturas de la tarde que se despachan al día siguiente).
+let _memoDocs={k:null,v:null};
 function docsBsaleAnalizados(){
+  const k=[state.docsBsale,state.despachos,state.docsVinculos,state.docsDescartados,state.docsBoletas];
+  if(_memoDocs.k && k.every((x,i)=>x===_memoDocs.k[i])) return _memoDocs.v;
+  const v=_docsBsaleAnalizar(); _memoDocs={k,v}; return v;
+}
+function _docsBsaleAnalizar(){
   const esBoleta=d=>/boleta/i.test(d.tipo||"")||[39,41].includes(Number(d.codigoSii));
   const docs=(Array.isArray(state.docsBsale)?state.docsBsale:[]).filter(d=>state.docsBoletas||!esBoleta(d)).slice().sort((a,b)=>(a.fecha||0)-(b.fecha||0)||Number(a.numero)-Number(b.numero));
   // Despachos ya vinculados a mano a una factura: quedan reservados y no se usan en cruces automáticos
   const vinc=state.docsVinculos||{};
   const usados=new Set(Object.values(vinc).map(v=>v&&v.despachoId).filter(x=>x!=null));
   const nc=x=>String(x||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
-  const textoProductos=d=>nc((Array.isArray(d.productos)?d.productos:[]).map(p=>typeof p==="string"?p:`${p&&p.codigo||""} ${p&&p.descripcion||""}`).join(" "));
+  const _tp=new Map();
+  const textoProductos=d=>{ let t=_tp.get(d); if(t===undefined){ t=nc((Array.isArray(d.productos)?d.productos:[]).map(p=>typeof p==="string"?p:`${p&&p.codigo||""} ${p&&p.descripcion||""}`).join(" ")); _tp.set(d,t); } return t; };
   const res=docs.map(doc=>{
     if(state.docsDescartados&&state.docsDescartados[doc.id]) return {doc,estado:"descartado"};
     const v=vinc[doc.id];
@@ -1761,11 +1783,13 @@ function renderLista(){
 
     ${(()=>{
       const f=state.docsBsale?docsBsaleFaltantes():null;
-      return `<button type="button" id="btnIrBsaleDocs" class="btn-secondary" style="width:100%;margin-bottom:10px;padding:13px;font-size:14px;${f?"border-color:#ef4444;color:#fca5a5":""}">🧾 Facturas de Bsale${f===null?"":f?` · ⚠️ ${f} sin subir`:" · ✅ al día"}</button>`;
+      return `<button type="button" id="btnIrBsaleDocs" class="btn-secondary" style="width:100%;margin-bottom:10px;padding:13px;font-size:14px;${f?"border-color:#ef4444;color:#fca5a5":""}">${textoBtnBsale()}</button>`;
     })()}
     ${(()=>{
       const n=despachosParaRevision().length;
-      return `<button type="button" id="btnIrRevision" class="btn-primary" style="width:100%;margin-bottom:12px;padding:14px;font-size:15px">✅ Revisión antes de despachar${n?` · ${n} empacado${n>1?"s":""}`:""}</button>`;
+      const porT={}; despachosParaRevision().forEach(d=>{ const k=getAgencyLabel(d)||"Sin transporte"; porT[k]=(porT[k]||0)+1; });
+      const resumen=Object.entries(porT).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,c])=>`<span style="display:inline-block;background:rgba(0,0,0,.25);border-radius:999px;padding:2px 9px;margin:3px 3px 0 0;font-size:11px;font-weight:700">${escapeHtml(k)} · ${c}</span>`).join("");
+      return `<button type="button" id="btnIrRevision" class="btn-primary" style="width:100%;margin-bottom:12px;padding:12px 14px;font-size:15px;text-align:left">✅ Revisión antes de despachar${n?` · ${n} empacado${n>1?"s":""}`:""}${resumen?`<div style="font-weight:600;line-height:1.2">${resumen}</div>`:""}</button>`;
     })()}
     ${(()=>{
       const st=state.statsAbierto?statsPorTransporte(state.statsPeriodo):null;
@@ -1778,7 +1802,7 @@ function renderLista(){
     })()}
 
     <div class="counters">
-      ${Object.entries(ESTADOS).map(([k,v])=>`<div class="counter" id="cnt-${k}" style="border-color:${state.filtro===k?v.color:"rgba(255,255,255,.07)"};background:${state.filtro===k?v.bg:"linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.02))"}"><div class="num" style="color:${v.color}">${c[k]}</div><div class="lbl">${v.label}</div></div>`).join("")}
+      ${Object.entries(ESTADOS).filter(([k])=>k!=="falta_doc"||counts().falta_doc>0).map(([k,v])=>`<div class="counter" id="cnt-${k}" style="border-color:${state.filtro===k?v.color:"rgba(255,255,255,.07)"};background:${state.filtro===k?v.bg:"linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,.02))"}"><div class="num" style="color:${v.color}">${c[k]}</div><div class="lbl">${v.label}</div></div>`).join("")}
     </div>
 
     <div class="filters-wrap">
@@ -1865,7 +1889,7 @@ function bindLista(){
   if(btnLogout) btnLogout.onclick=()=>{ if(confirm("¿Cerrar sesión?")) window._auth.signOut().then(()=>location.reload()); };
   const btnActivarNotif=document.getElementById("btnActivarNotif");
   if(btnActivarNotif) btnActivarNotif.onclick=activarNotificaciones;
-  Object.keys(ESTADOS).forEach(k=>{ document.getElementById("cnt-"+k).onclick=()=>setState({filtro:state.filtro===k?"todos":k}); });
+  Object.keys(ESTADOS).forEach(k=>{ const el=document.getElementById("cnt-"+k); if(el) el.onclick=()=>setState({filtro:state.filtro===k?"todos":k}); });
   bindCardsLista();
   document.getElementById("searchInput").oninput=e=>{
     state.busqueda=e.target.value;
@@ -2111,7 +2135,7 @@ function renderDetalle(){
         📋 Etiqueta y factura impresas — a la espera del producto
       </label>`:""}
       <div style="font-size:13px;color:#aaa;font-weight:700;margin:16px 0 10px">CAMBIAR ESTADO</div>
-      ${Object.entries(ESTADOS).map(([k,v])=>`<button class="btn-estado" data-estado="${k}" data-fbkey="${d.fbKey||""}" style="color:${v.color};border-color:${d.estado===k?v.color:"#333"};background:${d.estado===k?v.bg:"#1a1a1a"}">${d.estado===k?'<span class="check-anim">✓</span> ':""}${v.label}</button>`).join("")}
+      ${Object.entries(ESTADOS).filter(([k])=>k!=="falta_doc"||d.estado==="falta_doc").map(([k,v])=>`<button class="btn-estado" data-estado="${k}" data-fbkey="${d.fbKey||""}" style="color:${v.color};border-color:${d.estado===k?v.color:"#333"};background:${d.estado===k?v.bg:"#1a1a1a"}">${d.estado===k?'<span class="check-anim">✓</span> ':""}${v.label}</button>`).join("")}
       <div style="font-size:13px;color:#aaa;font-weight:700;margin:18px 0 10px">TRACKING</div>
       <div class="field" style="margin-bottom:12px">
         <label>Número de seguimiento</label>
