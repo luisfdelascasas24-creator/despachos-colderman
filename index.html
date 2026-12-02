@@ -1029,6 +1029,24 @@ function dbTicketEnviado(id,valor){
   dbActualizar({...d,ticketEnviado:valor,historial:addHistory(d,valor?"Ticket marcado como enviado":"Ticket desmarcado como enviado",emailActual?nombreDeUsuario(emailActual):"")});
   showToast(valor?"✅ Marcado como enviado":"Desmarcado como enviado");
 }
+// ---- Retiro en bodega con fecha (hoy / mañana) ----
+function isoChile(offsetDias){ const t=Date.now()+(offsetDias||0)*86400000; return new Date(t).toLocaleDateString("sv-SE",{timeZone:"America/Santiago"}); }
+function retiroInfo(d){
+  if(!d||!d.retiroFecha||d.estado==="entregado") return null;
+  const hoy=isoChile(0);
+  if(d.retiroFecha===hoy) return {tipo:"hoy",txt:"🏭 RETIRA HOY",color:"#34d399",bg:"rgba(16,185,129,.16)"};
+  if(d.retiroFecha===isoChile(1)) return {tipo:"manana",txt:"🏭 Retira mañana",color:"#fbbf24",bg:"rgba(245,158,11,.14)"};
+  if(d.retiroFecha<hoy) return {tipo:"vencido",txt:"⏰ Retiro vencido ("+d.retiroFecha.slice(8)+"/"+d.retiroFecha.slice(5,7)+")",color:"#f87171",bg:"rgba(239,68,68,.14)"};
+  return {tipo:"futuro",txt:"🏭 Retira "+d.retiroFecha.slice(8)+"/"+d.retiroFecha.slice(5,7),color:"#a5b4fc",bg:"rgba(165,180,252,.12)"};
+}
+function dbRetiro(id,cuando){
+  const d=state.despachos.find(x=>x.id===id); if(!d) return;
+  const emailActual=(window._auth && window._auth.currentUser && window._auth.currentUser.email) || "";
+  const fecha=cuando==="hoy"?isoChile(0):cuando==="manana"?isoChile(1):"";
+  const txt=cuando==="hoy"?"Retiro en bodega: HOY":cuando==="manana"?"Retiro en bodega: mañana":"Retiro en bodega: quitado";
+  dbActualizar({...d,retiroFecha:fecha,historial:addHistory(d,txt,emailActual?nombreDeUsuario(emailActual):"")});
+  showToast(cuando==="hoy"?"🏭 Marcado: retira hoy":cuando==="manana"?"🏭 Marcado: retira mañana":"Marca de retiro quitada");
+}
 function dbDocumentosListos(id,valor){
   const d=state.despachos.find(x=>x.id===id); if(!d) return;
   const emailActual=(window._auth && window._auth.currentUser && window._auth.currentUser.email) || "";
@@ -1075,8 +1093,10 @@ window.addEventListener("popstate",e=>{
 });
 function enEspera(d){ return d.estado==="pendiente" && !!d.documentosListos; }
 function badgeDespacho(d){
-  if(enEspera(d)) return `<span class="badge" style="color:#60a5fa;border-color:#60a5fa;background:rgba(96,165,250,.12)">📋 A la espera del producto</span>`;
-  return badge(d.estado);
+  const r=retiroInfo(d);
+  const chipR=r?` <span class="badge" style="color:${r.color};border-color:${r.color};background:${r.bg};font-weight:900">${r.txt}</span>`:"";
+  if(enEspera(d)) return `<span class="badge" style="color:#60a5fa;border-color:#60a5fa;background:rgba(96,165,250,.12)">📋 A la espera del producto</span>`+chipR;
+  return badge(d.estado)+chipR;
 }
 function badge(e){ const v=ESTADOS[e]||ESTADOS.pendiente; return `<span class="badge" style="color:${v.color};border-color:${v.color};background:${v.bg}">${v.label}</span>`; }
 function counts(){ return { pendiente:state.despachos.filter(d=>d.estado==="pendiente").length, empacado:state.despachos.filter(d=>d.estado==="empacado").length, entregado:state.despachos.filter(d=>d.estado==="entregado").length, falta_doc:state.despachos.filter(d=>d.estado==="falta_doc").length }; }
@@ -1353,6 +1373,7 @@ function construirCardsLista(hoy){
     if(state.filtroExtra==="atrasados") arr=arr.filter(d=>d.estado==="pendiente" && d.fecha!==hoy);
     if(state.filtroExtra==="sin_ticket") arr=arr.filter(d=>d.estado==="entregado" && !ticketCountFor(d));
     if(state.filtroExtra==="en_espera") arr=arr.filter(enEspera);
+    if(state.filtroExtra==="retiro_hoy") arr=arr.filter(d=>{ const r=retiroInfo(d); return r&&(r.tipo==="hoy"||r.tipo==="vencido"); });
     if(state.filtroExtra==="sin_enviar") arr=arr.filter(d=>ticketCountFor(d)>0 && !d.ticketEnviado);
     if(state.filtroExtra==="nacional") arr=arr.filter(d=>d.tipoCompra==="nacional");
     if(state.filtroExtra==="importacion") arr=arr.filter(d=>d.tipoCompra==="importacion");
@@ -1823,6 +1844,7 @@ function renderLista(){
         <div class="chips">
           <button class="chip ${state.filtroExtra==="atrasados"?"active":""}" id="chipAtrasados">Pendientes atrasados</button>
           <button class="chip ${state.filtroExtra==="sin_ticket"?"active":""}" id="chipSinTicket">Sin ticket</button>
+          ${(()=>{ const n=state.despachos.filter(d=>{ const r=retiroInfo(d); return r&&(r.tipo==="hoy"||r.tipo==="vencido"); }).length; return `<button class="chip ${state.filtroExtra==="retiro_hoy"?"active":""}" id="chipRetiroHoy">🏭 Retiros hoy${n?" · "+n:""}</button>`; })()}
           <button class="chip ${state.filtroExtra==="en_espera"?"active":""}" id="chipEnEspera">📋 A la espera del producto</button>
           <button class="chip ${state.filtroExtra==="sin_enviar"?"active":""}" id="chipSinEnviar">🧾 Con ticket, sin enviar</button>
           <button class="chip ${state.filtroExtra==="importacion"?"active":""}" id="chipImportacion">Importación</button>
@@ -1915,6 +1937,7 @@ function bindLista(){
   const x1=document.getElementById("btnLimpiarFecha"); if(x1) x1.onclick=()=>setState({filtroFecha:""});
   document.getElementById("chipAtrasados").onclick=()=>setState({filtroExtra:state.filtroExtra==="atrasados"?"":"atrasados"});
   document.getElementById("chipSinTicket").onclick=()=>setState({filtroExtra:state.filtroExtra==="sin_ticket"?"":"sin_ticket"});
+  document.getElementById("chipRetiroHoy").onclick=()=>setState({filtroExtra:state.filtroExtra==="retiro_hoy"?"":"retiro_hoy"});
   document.getElementById("chipEnEspera").onclick=()=>setState({filtroExtra:state.filtroExtra==="en_espera"?"":"en_espera"});
   document.getElementById("chipSinEnviar").onclick=()=>setState({filtroExtra:state.filtroExtra==="sin_enviar"?"":"sin_enviar"});
   document.querySelectorAll("[data-chk-doclisto]").forEach(cb=>{ cb.onchange=(e)=>{ e.stopPropagation(); dbDocumentosListos(+cb.dataset.chkDoclisto,cb.checked); }; });
@@ -2134,6 +2157,9 @@ function renderDetalle(){
         <input type="checkbox" id="chkDocumentosListos" ${d.documentosListos?"checked":""} style="accent-color:#10b981;width:17px;height:17px;cursor:pointer" />
         📋 Etiqueta y factura impresas — a la espera del producto
       </label>`:""}
+      ${d.destino==="bodega"&&d.estado!=="entregado"?(()=>{ const r=retiroInfo(d); return `<div style="background:#1a1a1a;border:1px solid ${r?r.color:"#333"};border-radius:12px;padding:10px 14px;margin:16px 0">
+        <div style="font-size:13px;font-weight:800;color:${r?r.color:"#8a8f98"};margin-bottom:8px">🏭 Retiro en bodega${r?": "+r.txt.replace("🏭 ","").replace("⏰ ",""):""}</div>
+        <div class="chips"><button type="button" class="chip ${r&&r.tipo==="hoy"?"active":""}" data-retiro="hoy">Retira HOY</button><button type="button" class="chip ${r&&r.tipo==="manana"?"active":""}" data-retiro="manana">Mañana</button>${d.retiroFecha?`<button type="button" class="chip" data-retiro="quitar">Quitar marca</button>`:""}</div></div>`; })():""}
       <div style="font-size:13px;color:#aaa;font-weight:700;margin:16px 0 10px">CAMBIAR ESTADO</div>
       ${Object.entries(ESTADOS).filter(([k])=>k!=="falta_doc"||d.estado==="falta_doc").map(([k,v])=>`<button class="btn-estado" data-estado="${k}" data-fbkey="${d.fbKey||""}" style="color:${v.color};border-color:${d.estado===k?v.color:"#333"};background:${d.estado===k?v.bg:"#1a1a1a"}">${d.estado===k?'<span class="check-anim">✓</span> ':""}${v.label}</button>`).join("")}
       <div style="font-size:13px;color:#aaa;font-weight:700;margin:18px 0 10px">TRACKING</div>
@@ -2211,6 +2237,7 @@ function bindDetalle(){
   document.querySelectorAll("[data-ticket-open]").forEach(el=>{ const idx=+el.dataset.ticketOpen; el.onclick=()=>openImageOverlay(ticketImgs[idx]); });
   document.querySelectorAll(".btn-estado").forEach(btn=>{ btn.onclick=()=>{ const nuevoEstado=btn.dataset.estado; if(nuevoEstado==="entregado" && !ticketImgs.length){ const seguir=confirm("Este despacho se marcará como entregado sin ticket. ¿Continuar?"); if(!seguir) return; } dbEstado(state.selectedId,btn.dataset.fbkey,nuevoEstado); }; });
   const chkEnviadoDetalle=document.getElementById("chkTicketEnviadoDetalle"); if(chkEnviadoDetalle) chkEnviadoDetalle.onchange=(e)=>dbTicketEnviado(d.id,e.target.checked);
+  document.querySelectorAll("[data-retiro]").forEach(b=>{ b.onclick=()=>dbRetiro(d.id,b.dataset.retiro); });
   const chkDocListos=document.getElementById("chkDocumentosListos"); if(chkDocListos) chkDocListos.onchange=(e)=>dbDocumentosListos(d.id,e.target.checked);
   const btnGrande=document.getElementById("btnEnviarGrande"); if(btnGrande){ btnGrande.onclick=()=>compartirWhatsapp(d,btnGrande); }
   const btnWa=document.getElementById("btnWhatsapp"); if(btnWa){ btnWa.onclick=(e)=>{ e.preventDefault(); compartirWhatsapp(d,btnWa); }; }
