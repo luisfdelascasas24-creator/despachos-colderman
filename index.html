@@ -329,7 +329,7 @@ let state={
   filtroDia:"todos",
   filtroAgencia:"",
   revSoloPend:false,
-  docsBsale:null, docsCargando:false, docsError:"", docsDias:2, docsBoletas:false, docsVinculos:(()=>{try{return JSON.parse(localStorage.getItem("docsVinc")||"{}")||{}}catch{return {}}})(), docsSoloFalta:true, docsActualizado:0, docsDescartados:(()=>{try{return JSON.parse(localStorage.getItem("docsDesc")||"{}")||{}}catch{return {}}})(),
+  docsBsale:null, docsCargando:false, docsError:"", docsDias:2, docsBoletas:false, cotis:null, cotisCargando:false, cotisError:"", cotisDias:2, cotisVerSubidas:false, cotisActualizado:0, docsVinculos:(()=>{try{return JSON.parse(localStorage.getItem("docsVinc")||"{}")||{}}catch{return {}}})(), docsSoloFalta:true, docsActualizado:0, docsDescartados:(()=>{try{return JSON.parse(localStorage.getItem("docsDesc")||"{}")||{}}catch{return {}}})(),
   statsAbierto:false,
   statsPeriodo:"mes",
   filtroFecha:"",
@@ -1092,6 +1092,7 @@ window.addEventListener("popstate",e=>{
   else if(vista==="nuevo") setState({view:"nuevo"});
   else if(vista==="revision") setState({view:"revision"});
   else if(vista==="bsaledocs") setState({view:"bsaledocs"});
+  else if(vista==="cotizaciones") setState({view:"cotizaciones"});
 });
 function enEspera(d){ return d.estado==="pendiente" && !!d.documentosListos; }
 function badgeDespacho(d){
@@ -1358,6 +1359,7 @@ function render(){
   state._vistaPrevia=state.view;
   if(state.view!=="detalle") state._modoEnviar=false;
   if(state.view==="nuevo"){ app.innerHTML=renderNuevo(); bindNuevo(); if(cambioVista) window.scrollTo(0,0); return; }
+  if(state.view==="cotizaciones"){ app.innerHTML=renderCotis(); bindCotis(); if(cambioVista) window.scrollTo(0,0); return; }
   if(state.view==="bsaledocs"){ app.innerHTML=renderBsaleDocs(); bindBsaleDocs(); if(cambioVista) window.scrollTo(0,0); return; }
   if(state.view==="revision"){ app.innerHTML=renderRevision(); bindRevision(); if(cambioVista) window.scrollTo(0,0); return; }
   if(state.view==="detalle"){ app.innerHTML=renderDetalle(); bindDetalle(); if(cambioVista) window.scrollTo(0,0); return; }
@@ -1676,6 +1678,93 @@ function bindBsaleDocs(){
   document.querySelectorAll("[data-doc-abrir]").forEach(b=>{ b.onclick=()=>irADetalle(+b.dataset.docAbrir); });
   document.querySelectorAll("[data-doc-crear]").forEach(b=>{ b.onclick=()=>{ const doc=(state.docsBsale||[]).find(x=>String(x.id)===b.dataset.docCrear); if(doc) crearDespachoDesdeDoc(doc); }; });
 }
+// ================== Cotizaciones de Bsale (crear despacho sin pantallazo) ==================
+async function cargarCotis(silencioso){
+  if(state.cotisCargando) return;
+  state.cotisCargando=true; state.cotisError="";
+  if(!silencioso && state.view==="cotizaciones") render();
+  try{
+    const r=await fetch(`${WORKER_BASE}/bsale-docs?tipo=cotizacion&dias=${state.cotisDias}`,{headers:{"X-App-Secret":APP_SHARED_SECRET}});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||j.error) throw new Error(j.error||("Error "+r.status));
+    state.cotis=Array.isArray(j.items)?j.items:[]; state.cotisActualizado=Date.now();
+  }catch(e){ state.cotisError="No se pudo leer Bsale ("+(e.message||e)+")"; }
+  state.cotisCargando=false;
+  if(state.view==="cotizaciones"){ const y=window.scrollY; render(); window.scrollTo(0,y); }
+}
+// Una cotización "ya está" si hay un despacho con su N° Y el mismo RUT
+function cotisAnalizadas(){
+  const lista=Array.isArray(state.cotis)?state.cotis:[];
+  return lista.map(c=>{
+    const n=_numDoc(c.numero), r=rutLimpio(c.rut);
+    const d=state.despachos.find(x=>_numDoc(x.nDoc)===n && n && r && rutLimpio(x.rut)===r);
+    return {c,d};
+  });
+}
+async function crearDesdeCoti(id,btn){
+  if(btn){ btn.disabled=true; btn.textContent="⏳ Cargando…"; }
+  try{
+    const r=await fetch(`${WORKER_BASE}/bsale-doc?id=${encodeURIComponent(id)}`,{headers:{"X-App-Secret":APP_SHARED_SECRET}});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.item) throw new Error(j.error||("Error "+r.status));
+    crearDespachoDesdeDoc(j.item);
+    showToast("✓ Datos cargados desde la cotización");
+  }catch(e){
+    showToast("No se pudo cargar la cotización: "+(e.message||e));
+    if(btn){ btn.disabled=false; btn.textContent="➕ Crear despacho"; }
+  }
+}
+function irACotis(){
+  if(state.view==="lista") state.listScroll=window.scrollY;
+  _profundidad+=1; history.pushState({vista:"cotizaciones",prof:_profundidad},"");
+  setState({view:"cotizaciones"});
+  if(!state.cotis || Date.now()-state.cotisActualizado>60000) cargarCotis(true);
+}
+function renderCotis(){
+  const todas=cotisAnalizadas();
+  const nuevas=todas.filter(x=>!x.d).length;
+  const fmtH=t=>t?new Date(t*1000).toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit",timeZone:"America/Santiago",hour12:false}):"";
+  const fmtF=t=>t?new Date(t*1000).toLocaleDateString("es-CL",{day:"2-digit",month:"2-digit",timeZone:"America/Santiago"}):"";
+  const card=({c,d})=>`<div class="section-card coti-card" data-sub="${d?1:0}" data-q="${escapeHtml(normalizeText([c.empresa,c.cliente,c.rut,c.numero].join(" ")))}" style="padding:11px 12px;margin-bottom:8px;border-left:4px solid ${d?"#10b981":"#f59e0b"};${d?"opacity:.6":""}">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
+        <div style="font-size:14px;font-weight:800;color:#fff;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(c.empresa||c.cliente||"(sin nombre)")}</div>
+        <div style="flex:none;font-size:11px;color:#9ca3af">Cotiz. ${escapeHtml(c.numero)} · ${fmtF(c.hora||c.fecha)} ${fmtH(c.hora)}</div>
+      </div>
+      <div style="font-size:12px;color:#9ca3af;margin-top:2px">🪪 ${escapeHtml(c.rut||"s/rut")}${c.telefono?` · 📞 ${escapeHtml(c.telefono)}`:""}${c.total?` · $${Number(c.total).toLocaleString("es-CL")}`:""}${c.nItems?` · ${c.nItems} ítem${c.nItems>1?"s":""}`:""}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:7px">
+        <span style="font-size:11px;font-weight:800;color:${d?"#10b981":"#fbbf24"}">${d?"✅ Ya está en la app":"🆕 Sin despacho"}</span>
+        <span style="display:flex;gap:6px;flex:none">
+          ${d?`<button type="button" class="chip" data-coti-abrir="${d.id}">Abrir</button>`:`<button type="button" class="chip" data-coti-crear="${escapeHtml(c.id)}">➕ Crear despacho</button>`}
+          ${c.url?`<a class="chip" href="${escapeHtml(c.url)}" target="_blank" rel="noopener" style="text-decoration:none">📄 Ver</a>`:""}
+        </span>
+      </div></div>`;
+  return `<div class="topbar" style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><button type="button" id="btnBack" class="btn-secondary" style="width:auto;padding:8px 12px">←</button><div style="font-size:17px;font-weight:800">📝 Cotizaciones de Bsale</div></div>
+    <div class="section-card" style="padding:12px;margin-bottom:10px">
+      <div style="font-size:13px;color:#d1d5db">${state.cotis?`<b style="color:#fbbf24">${nuevas}</b> sin despacho · ${todas.length} cotizaciones`:"Cargando…"}</div>
+      <div class="chips" style="margin-top:10px">
+        ${[[1,"Hoy"],[2,"Hoy y ayer"],[4,"4 días"]].map(([k,l])=>`<button type="button" class="chip ${state.cotisDias===k?"active":""}" data-cotis-dias="${k}">${l}</button>`).join("")}
+        <button type="button" class="chip ${state.cotisVerSubidas?"active":""}" id="btnCotisSubidas">Ver también las ya subidas</button>
+        <button type="button" class="chip" id="btnCotisRefrescar">🔄</button>
+      </div>
+      <input id="cotisBuscar" type="search" placeholder="🔍 Buscar cliente, RUT o N°…" autocomplete="off" style="width:100%;margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--line2,#333);background:rgba(255,255,255,.04);color:#fff;font-size:14px">
+      <div style="font-size:11px;color:#6b7280;margin-top:8px">Toca <b>➕ Crear despacho</b> en la cotización del cliente que pagó: se llenan solos nombre, RUT, teléfono y productos. Solo falta elegir agencia (o bodega/oficina) y dirección.</div>
+    </div>
+    ${state.cotisCargando?`<div style="text-align:center;color:#9ca3af;padding:18px">⏳ Leyendo Bsale…</div>`:""}
+    ${state.cotisError?`<div class="section-card" style="padding:12px;color:#fca5a5">${escapeHtml(state.cotisError)}</div>`:""}
+    ${state.cotis&&!state.cotisCargando&&!todas.length?`<div style="text-align:center;color:#9ca3af;padding:18px">No hay cotizaciones en este período</div>`:""}
+    ${todas.map(card).join("")}`;
+}
+function bindCotis(){
+  document.getElementById("btnBack").onclick=volverUnPaso;
+  const inp=document.getElementById("cotisBuscar");
+  const filtrar=()=>{ state._cotisQ=inp.value; const q=normalizeText(inp.value); document.querySelectorAll(".coti-card").forEach(c=>{ c.style.display=q?(c.dataset.q.includes(q)?"":"none"):((!state.cotisVerSubidas&&c.dataset.sub==="1")?"none":""); }); };
+  inp.oninput=filtrar; if(state._cotisQ) inp.value=state._cotisQ; filtrar();
+  document.getElementById("btnCotisSubidas").onclick=()=>setState({cotisVerSubidas:!state.cotisVerSubidas});
+  document.getElementById("btnCotisRefrescar").onclick=()=>cargarCotis(false);
+  document.querySelectorAll("[data-cotis-dias]").forEach(b=>{ b.onclick=()=>{ state.cotisDias=+b.dataset.cotisDias; state.cotis=null; cargarCotis(false); }; });
+  document.querySelectorAll("[data-coti-crear]").forEach(b=>{ b.onclick=()=>crearDesdeCoti(b.dataset.cotiCrear,b); });
+  document.querySelectorAll("[data-coti-abrir]").forEach(b=>{ b.onclick=()=>irADetalle(+b.dataset.cotiAbrir); });
+}
 function irARevision(){
   if(state.view==="lista") state.listScroll=window.scrollY;
   _profundidad+=1; history.pushState({vista:"revision",prof:_profundidad},"");
@@ -1812,6 +1901,7 @@ function renderLista(){
       <div class="dashboard-card"><div class="dashboard-num" style="color:#10b981">${dash.sinTicket}</div><div class="dashboard-lbl">Entregados sin ticket</div><div class="dashboard-hint">Falta comprobante</div></div>
     </div>
 
+    <button type="button" id="btnIrCotis" class="btn-primary" style="width:100%;margin-bottom:10px;padding:13px;font-size:14px">📝 Cotizaciones de Bsale · crear despacho sin pantallazo</button>
     ${(()=>{
       const f=state.docsBsale?docsBsaleFaltantes():null;
       return `<button type="button" id="btnIrBsaleDocs" class="btn-secondary" style="width:100%;margin-bottom:10px;padding:13px;font-size:14px;${f?"border-color:#ef4444;color:#fca5a5":""}">${textoBtnBsale()}</button>`;
@@ -1940,6 +2030,7 @@ function bindLista(){
   };
   const bRev=document.getElementById("btnIrRevision"); if(bRev) bRev.onclick=irARevision;
   const bDocs=document.getElementById("btnIrBsaleDocs"); if(bDocs) bDocs.onclick=irABsaleDocs;
+  const bCotis=document.getElementById("btnIrCotis"); if(bCotis) bCotis.onclick=irACotis;
   if(!state.docsBsale && !state.docsError && !state.docsCargando && window._auth && window._auth.currentUser) setTimeout(()=>cargarDocsBsale(true),400);
   const stT=document.getElementById("btnStatsToggle"); if(stT) stT.onclick=()=>setState({statsAbierto:!state.statsAbierto});
   document.querySelectorAll("[data-stats-periodo]").forEach(el=>{ el.onclick=()=>setState({statsPeriodo:el.dataset.statsPeriodo}); });
