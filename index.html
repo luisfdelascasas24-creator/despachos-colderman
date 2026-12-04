@@ -85,9 +85,7 @@
     ::selection{background:rgba(224,123,0,.35);color:#fff}
     input,select,textarea,button{font-family:inherit}
     .header{
-      background:rgba(15,15,17,.72);
-      backdrop-filter:blur(18px) saturate(140%);
-      -webkit-backdrop-filter:blur(18px) saturate(140%);
+      background:rgba(15,15,17,.96);
       border-bottom:1px solid rgba(255,255,255,.07);
       padding:16px 18px;
       display:flex;align-items:center;justify-content:space-between;gap:12px;
@@ -115,7 +113,7 @@
       color:#fff; box-shadow:0 12px 26px rgba(224,123,0,.28), inset 0 1px 0 rgba(255,255,255,.25)
     }
     .btn-primary{background:linear-gradient(160deg,var(--accent3) 0%,var(--accent) 55%,#c96800 100%);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.2), 0 8px 18px rgba(224,123,0,.18)}
-    .btn-secondary{background:rgba(255,255,255,.045);color:#fff;border:1px solid rgba(255,255,255,.09);backdrop-filter:blur(6px)}
+    .btn-secondary{background:rgba(255,255,255,.045);color:#fff;border:1px solid rgba(255,255,255,.09)}
     .btn-danger{background:linear-gradient(160deg,#3a0d0d,#240000);color:#fff;border:1px solid #5a1a1a}
     .btn-ghost{background:none;color:#aaa;border:1px solid var(--line2)}
     .btn-back{background:none;border:none;color:#aaa;font-size:22px;cursor:pointer;padding:4px 8px}
@@ -236,7 +234,9 @@
     .card-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;padding-top:12px;border-top:1px dashed rgba(255,255,255,.06)}
     .ticket-count{font-size:13px;font-weight:800;color:var(--ok)}
     .ticket-none{font-size:13px;font-weight:800;color:#8a8f98}
-    .sin-anim .soft-fade{animation:none!important}
+    .sin-anim .soft-fade,.sin-anim .dashboard-card{animation:none!important}
+    button,.chip,.card,.counter,.tab,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+    .list-card{content-visibility:auto;contain-intrinsic-size:auto 150px}
     .soft-fade{animation:fadeUp .42s cubic-bezier(.22,.9,.32,1.3) both}
     @keyframes fadeUp{from{opacity:0;transform:translateY(16px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
     .layout-main .card:nth-child(1){animation-delay:.02s}
@@ -291,6 +291,7 @@ const emptyForm=()=>({
   nombre:"",
   rut:"",
   nDoc:"",
+  docUrl:"",
   bultos:"",
   tracking:"",
   telefono:"",
@@ -606,13 +607,14 @@ function extractProductCodes(text){
   const found=[];
   const seen=new Set();
   for(const line of zonaProductos){
-    const matches=[...line.matchAll(codeRe)];
-    for(const m of matches){
-      const codigo=m[0].toUpperCase();
-      if(seen.has(codigo)) continue;
-      seen.add(codigo);
-      found.push({codigo, descripcion:line});
-    }
+    // En cada fila de la tabla el SKU es lo PRIMERO que aparece; cualquier otro "código" en la misma
+    // fila (ej. "CONDENSADOR CAT-KOMATSU") es parte de la descripción y NO es un producto aparte.
+    const m=line.match(codeRe);
+    if(!m) continue;
+    const codigo=m[0].toUpperCase();
+    if(seen.has(codigo)) continue;
+    seen.add(codigo);
+    found.push({codigo, descripcion:line});
   }
   return found;
 }
@@ -708,7 +710,7 @@ function findPossibleDuplicate(form){
 }
 
 function ticketCountFor(d){ return typeof d.ticketCount==="number"?d.ticketCount:(Array.isArray(d.ticketImgs)?d.ticketImgs.length:(d.ticketImg?1:0)); }
-function hasDocFor(d){ return typeof d.hasDoc==="boolean"?d.hasDoc:!!d.docImg; }
+function hasDocFor(d){ if(d.docUrl) return true; return typeof d.hasDoc==="boolean"?d.hasDoc:!!d.docImg; }
 // Estadística por transporte (agencia / bodega / oficina) según el período elegido
 function parseFechaDespacho(f){
   const m=String(f||"").match(/(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/);
@@ -1343,7 +1345,8 @@ async function guardar(){
   const existe=state.despachos.find(d=>d.id===f.id);
   const emailActual=(window._auth && window._auth.currentUser && window._auth.currentUser.email) || "";
   const base={
-    id:existe?f.id:Date.now(), fbKey:existe?(f.fbKey||existe.fbKey||""):(f.fbKey||""), ts:Date.now(), nombre:sanitizeName(f.nombre.trim()), rut:f.rut.trim(), nDoc:(f.nDoc||"").trim(), telefono:(f.telefono||"").trim(), bultos:f.bultos||"", tracking:(f.tracking||"").trim(), productos:Array.isArray(f.productos)?f.productos.filter(p=>p.codigo||p.descripcion):[], docImg:docImgUrl, tipoCompra:f.tipoCompra, empresaNacional:f.empresaNacional, empresaNacionalCustom:(f.empresaNacionalCustom||"").trim(), destino:f.destino, agencia:f.agencia, agenciaCustom:(f.agenciaCustom||"").trim(), direccionDestino:(f.direccionDestino||"").trim(), region:f.region||"", notas:(f.notas||"").trim(), ticketImgs:Array.isArray(f.ticketImgs)?f.ticketImgs:(f.ticketImg?[f.ticketImg]:[]), ticketImg:(Array.isArray(f.ticketImgs)?f.ticketImgs[0]:f.ticketImg)||"", estado:existe?(f.estado||existe.estado||"pendiente"):"pendiente", fecha:existe?(f.fecha||existe.fecha):new Date().toLocaleDateString("es-CL"), creadoPor:existe?(existe.creadoPor||""):emailActual, editadoPor:existe?emailActual:"", historial:existe?addHistory(existe,"Despacho editado",`Se actualizaron datos del despacho${emailActual?" · "+nombreDeUsuario(emailActual):""}`):addHistory({historial:[]},"Despacho creado",`Creación inicial${emailActual?" · "+nombreDeUsuario(emailActual):""}`)
+    ...(existe||{}),
+    id:existe?f.id:Date.now(), fbKey:existe?(f.fbKey||existe.fbKey||""):(f.fbKey||""), ts:Date.now(), nombre:sanitizeName(f.nombre.trim()), rut:f.rut.trim(), nDoc:(f.nDoc||"").trim(), docUrl:f.docUrl||(existe&&existe.docUrl)||"", telefono:(f.telefono||"").trim(), bultos:f.bultos||"", tracking:(f.tracking||"").trim(), productos:Array.isArray(f.productos)?f.productos.filter(p=>p.codigo||p.descripcion):[], docImg:docImgUrl, tipoCompra:f.tipoCompra, empresaNacional:f.empresaNacional, empresaNacionalCustom:(f.empresaNacionalCustom||"").trim(), destino:f.destino, agencia:f.agencia, agenciaCustom:(f.agenciaCustom||"").trim(), direccionDestino:(f.direccionDestino||"").trim(), region:f.region||"", notas:(f.notas||"").trim(), ticketImgs:Array.isArray(f.ticketImgs)?f.ticketImgs:(f.ticketImg?[f.ticketImg]:[]), ticketImg:(Array.isArray(f.ticketImgs)?f.ticketImgs[0]:f.ticketImg)||"", estado:existe?(f.estado||existe.estado||"pendiente"):"pendiente", fecha:existe?(f.fecha||existe.fecha):new Date().toLocaleDateString("es-CL"), creadoPor:existe?(existe.creadoPor||""):emailActual, editadoPor:existe?emailActual:"", historial:existe?addHistory(existe,"Despacho editado",`Se actualizaron datos del despacho${emailActual?" · "+nombreDeUsuario(emailActual):""}`):addHistory({historial:[]},"Despacho creado",`Creación inicial${emailActual?" · "+nombreDeUsuario(emailActual):""}`)
   };
   if(existe){ dbActualizar(base); showToast("Despacho editado"); } else { dbGuardar(base); showToast("Despacho guardado"); state._nuevoDestacadoId=base.id; setTimeout(()=>{ if(state._nuevoDestacadoId===base.id){ state._nuevoDestacadoId=null; render(); } },2200); }
   volverALista({_restoreScroll:existe?state.listScroll:0});
@@ -1359,6 +1362,7 @@ function render(){
   if(state.view==="revision"){ app.innerHTML=renderRevision(); bindRevision(); if(cambioVista) window.scrollTo(0,0); return; }
   if(state.view==="detalle"){ app.innerHTML=renderDetalle(); bindDetalle(); if(cambioVista) window.scrollTo(0,0); return; }
   app.innerHTML=renderLista(); bindLista();
+  if(!state._animListaOk){ state._animListaOk=true; setTimeout(()=>app.classList.add("sin-anim"),900); }   // las tarjetas solo animan la primera vez (en el celular cada toque redibujaba con animación)
   // al volver desde un despacho, regresamos a la misma posición de la lista
   const y=state._restoreScroll||0; state._restoreScroll=null;
   if(cambioVista){ window.scrollTo(0,y); requestAnimationFrame(()=>window.scrollTo(0,y)); }
@@ -1386,7 +1390,12 @@ function construirCardsLista(hoy){
     return arr;
   })();
 
-  const cards=filtrados.length===0 ? `<div class="empty">${state.despachos.length===0?"No hay despachos. Agrega el primero.":"Sin resultados."}</div>` : filtrados.map(d=>{
+  // Solo se dibujan las primeras N tarjetas (con cientos de despachos el celular se trababa)
+  const kFiltros=JSON.stringify([state.filtro,state.filtroDia,state.filtroFecha,state.filtroAgencia,state.filtroExtra,state.busqueda]);
+  if(state._kFiltros!==kFiltros){ state._kFiltros=kFiltros; state.limiteLista=30; }
+  const limite=state.limiteLista||30;
+  const restantes=Math.max(0,filtrados.length-limite);
+  const cards=filtrados.length===0 ? `<div class="empty">${state.despachos.length===0?"No hay despachos. Agrega el primero.":"Sin resultados."}</div>` : filtrados.slice(0,limite).map(d=>{
     const agenciaLabel=getAgencyLabel(d), empresaLabel=getEmpresaLabel(d), destinoLabel=d.destino==="provincia"?"Región":d.destino==="oficina"?"Oficina":"Bodega";
     const atrasado=d.estado==="pendiente" && d.fecha!==hoy; const ticketCount=ticketCountFor(d);
     const esNueva=state._nuevoDestacadoId===d.id;
@@ -1443,7 +1452,7 @@ function construirCardsLista(hoy){
           <button class="btn-secondary quick-wa" data-quickwa="${d.id}" style="padding:9px 12px;font-size:12px">📲 Enviar por WhatsApp</button>
         </div>
       </div>`;
-  }).join("");
+  }).join("")+(restantes>0?`<button type="button" id="btnMasCards" class="btn-secondary" style="width:100%;padding:14px;margin:6px 0 18px;font-size:14px;font-weight:800">⬇️ Mostrar ${Math.min(30,restantes)} más · quedan ${restantes}</button>`:"");
   return cards;
 }
 
@@ -1589,6 +1598,7 @@ function crearDespachoDesdeDoc(doc){
   f.nombre=sanitizeName(String(doc.empresa||doc.cliente||"").trim());
   f.rut=doc.rut?formatearRut(doc.rut):"";
   f.nDoc=doc.numero||"";
+  f.docUrl=doc.url||"";
   f.telefono=doc.telefono?formatTelefonoCL(doc.telefono):"";
   f.productos=(doc.productos||[]).filter(p=>p.codigo||p.descripcion).map(p=>({codigo:p.codigo||"",descripcion:`${p.cantidad||1} ${p.codigo||""} ${p.descripcion||""}`.replace(/\s+/g," ").trim()}));
   irANuevo(f);
@@ -1628,7 +1638,7 @@ function renderBsaleDocs(){
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:7px">
         <span style="font-size:11px;font-weight:800;color:${col}">${etq}</span>
         <span style="display:flex;gap:6px;flex:none">
-        ${estado==="descartado"?`<button type="button" class="chip" data-doc-desc="${escapeHtml(doc.id)}" data-v="0">↩ Deshacer</button>`:estado==="subido"?"":`<button type="button" class="chip" data-doc-desc="${escapeHtml(doc.id)}" data-v="1">✔ No requiere despacho</button><button type="button" class="chip" data-doc-crear="${escapeHtml(doc.id)}">➕ Crear</button>`}
+        ${estado==="descartado"?`<button type="button" class="chip" data-doc-desc="${escapeHtml(doc.id)}" data-v="0">↩ Deshacer</button>`:estado==="subido"?"":`<button type="button" class="chip" data-doc-desc="${escapeHtml(doc.id)}" data-v="1">✔ No requiere despacho</button><button type="button" class="chip" data-doc-crear="${escapeHtml(doc.id)}">➕ Crear</button>`}${doc.url?`<a class="chip" href="${escapeHtml(doc.url)}" target="_blank" rel="noopener" style="text-decoration:none">📄 Ver</a>`:""}
         </span>
       </div>${tarde?`<div style="font-size:11px;color:#a5b4fc;margin-top:5px">🌙 Facturada tarde (${hh}): normalmente sale o se retira al día siguiente</div>`:""}${sugHtml}${vincProb}${cruce}</div>`;
   };
@@ -1896,6 +1906,8 @@ function renderLista(){
 }
 
 function bindCardsLista(){
+  const bMas=document.getElementById("btnMasCards");
+  if(bMas) bMas.onclick=()=>{ state.limiteLista=(state.limiteLista||30)+30; const y=window.scrollY; const cont=bMas.parentElement; cont.innerHTML=construirCardsLista(new Date().toLocaleDateString("es-CL")); bindCardsLista(); window.scrollTo(0,y); };
   document.querySelectorAll(".card[data-id]").forEach(el=>{ el.onclick=(e)=>{ if(e.target.closest(".quick-wa")) return; irADetalle(+el.dataset.id); }; });
   document.querySelectorAll(".quick-wa").forEach(btn=>{ btn.onclick=(e)=>{ e.stopPropagation(); const d=state.despachos.find(x=>x.id===+btn.dataset.quickwa); if(d) triggerQuickShare(d,btn); }; });
   document.querySelectorAll("[data-chk-enviado]").forEach(cb=>{ cb.onchange=(e)=>{ e.stopPropagation(); dbTicketEnviado(+cb.dataset.chkEnviado,cb.checked); }; });
@@ -1967,6 +1979,7 @@ function renderNuevo(){
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="field"><label>RUT</label><input id="fRut" value="${escapeHtml(f.rut)}" placeholder="Ej: 12.345.678-9" autocomplete="off" /><div id="rutAviso" style="font-size:12px;color:#ef4444;font-weight:800;margin-top:4px">${f.rut&&!validarRut(f.rut)?"⚠️ El dígito verificador no calza: revisa el RUT":""}</div></div><div class="field"><label>N° Cotización / Factura / Boleta</label><input id="fNDoc" value="${escapeHtml(f.nDoc)}" placeholder="Ej: 5065" autocomplete="off" /></div></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="field"><label>Cantidad de bultos</label><input id="fBultos" type="number" min="1" value="${escapeHtml(f.bultos)}" placeholder="Ej: 3" /></div><div class="field"><label>Tracking</label><input id="fTracking" value="${escapeHtml(f.tracking)}" placeholder="Opcional / si ya lo tienes" /></div></div>
+      ${f.docUrl?`<a href="${escapeHtml(f.docUrl)}" target="_blank" rel="noopener" class="btn-secondary" style="display:block;text-align:center;text-decoration:none;padding:12px;margin:2px 0 12px;border-radius:14px;font-weight:800">📄 Ver factura en Bsale</a>`:""}
       <div class="section-sep">⚠️ Productos (verifica el código con cuidado)</div>
       <div id="productosList">${(f.productos||[]).map((p,idx)=>`
         <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center" data-prod-row="${idx}">
@@ -2150,6 +2163,7 @@ function renderDetalle(){
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn-primary" id="btnEditar">✏️ Editar</button><button class="btn-secondary" id="btnShareOnlyText">💬 Texto</button></div>
       <div style="background:#1a1a1a;border-radius:16px;padding:20px;margin-bottom:16px;border:1px solid #2a2a2a"><div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;gap:8px"><div><div style="font-size:18px;font-weight:800">${d.nombre} <span class="btn-copy" data-copy="${(d.nombre||"").toUpperCase().replace(/"/g,"&quot;")}" data-label="Nombre" style="cursor:pointer;font-size:14px;opacity:.6">📋</span></div>${d.rut?`<div style="color:#888;font-size:13px">RUT: ${d.rut} <span class="btn-copy" data-copy="${(d.rut||"").toUpperCase().replace(/"/g,"&quot;")}" data-label="RUT" style="cursor:pointer;opacity:.6">📋</span></div>`:""}</div>${badgeDespacho(d)}</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${d.nDoc?`<span class="pill">📄 N° ${d.nDoc}</span>`:""}${d.tracking?`<span class="pill">🚚 ${d.tracking}</span>`:""}${ticketImgs.length?`<span class="pill">🧾 ${ticketImgs.length} ticket${ticketImgs.length>1?"s":""}</span>`:`<span class="pill">🧾 Sin ticket</span>`}</div><div class="row"><span class="lbl">Tipo</span><span class="val">${UP(d.tipoCompra==="importacion"?"🌏 Importación":d.tipoCompra==="mixto"?"🌏🇨🇱 Mixto (Importación + Nacional)":"🇨🇱 Compra nacional")}</span></div>${empresaLabel?`<div class="row"><span class="lbl">Empresa</span><span class="val">${UP(empresaLabel)}</span></div>`:""}<div class="row"><span class="lbl">Destino</span><span class="val">${UP(destinoLabel)}</span></div>${agenciaLabel?`<div class="row"><span class="lbl">Agencia</span><span class="val">${UP(agenciaLabel)} <span class="btn-copy" data-copy="${UP(agenciaLabel).replace(/"/g,"&quot;")}" data-label="Transporte" style="cursor:pointer;opacity:.6">📋</span></span></div>`:""}${d.direccionDestino?`<div class="row"><span class="lbl">Dirección</span><span class="val">${UP(d.direccionDestino)} <span class="btn-copy" data-copy="${UP(d.direccionDestino).replace(/"/g,"&quot;")}" data-label="Dirección" style="cursor:pointer;opacity:.6">📋</span></span></div>`:""}${d.region?`<div class="row"><span class="lbl">Región</span><span class="val">${UP(d.region)}</span></div>`:""}${d.bultos?`<div class="row"><span class="lbl">Bultos</span><span class="val">${UP(d.bultos)}</span></div>`:""}${d.telefono?`<div class="row"><span class="lbl">Teléfono</span><span class="val">${UP(d.telefono)} <span class="btn-copy" data-copy="${UP(d.telefono).replace(/"/g,"&quot;")}" data-label="Teléfono" style="cursor:pointer;opacity:.6">📋</span></span></div>`:""}${d.notas?`<div class="row"><span class="lbl">Notas</span><span class="val">${UP(d.notas)}</span></div>`:""}<div class="row"><span class="lbl">Ingresado</span><span class="val">${UP(d.fecha||"")}</span></div></div>
       <div style="font-size:13px;color:#aaa;font-weight:700;margin:16px 0 10px">DOCUMENTO ORIGINAL</div>
+      ${d.docUrl?`<a href="${escapeHtml(d.docUrl)}" target="_blank" rel="noopener" class="btn-secondary" style="display:block;text-align:center;text-decoration:none;padding:12px;margin:0 0 12px;border-radius:14px;font-weight:800">📄 Ver factura en Bsale</a>`:""}
       ${docImg?`<div class="gallery"><div class="thumb" data-doc-open="1"><img src="${docImg}" alt="Documento" /><div class="thumb-label">Documento</div></div></div>`:cargandoImgs?`<div style="color:#777;font-size:13px;margin-bottom:16px">⏳ Cargando foto...</div>`:`<div style="color:#555;font-size:13px;margin-bottom:16px">Sin documento adjunto.</div>`}
       ${(Array.isArray(d.productos)&&d.productos.length)?`<div style="font-size:13px;color:#aaa;font-weight:700;margin:16px 0 10px">⚠️ PRODUCTOS (VERIFICA EL CÓDIGO)</div><div style="margin-bottom:16px">${d.productos.map(p=>`<div style="background:#1a1a1a;border:1px solid #3b2400;border-radius:12px;padding:10px 14px;margin-bottom:8px"><div style="font-size:16px;font-weight:900;color:#ff8c00;letter-spacing:.5px">${p.codigo||"(sin código)"}${empresaDeProducto(d,p)?` <span style="font-size:11px;font-weight:800;color:#ccc;background:#111;border:1px solid #3b2400;border-radius:999px;padding:2px 8px;vertical-align:middle">🏭 ${empresaDeProducto(d,p)}</span>`:""}</div>${p.descripcion?`<div style="font-size:12px;color:#bbb;margin-top:2px">${p.descripcion}</div>`:""}${(empresaDeProducto(d,p)&&getAgencyLabel(d))?`<div style="font-size:12px;color:#3b82f6;font-weight:800;margin-top:4px">🚚 Se despacha por: ${escapeHtml(getAgencyLabel(d))}</div>`:""}</div>`).join("")}</div>`:""}
       ${(d.tipoCompra==="nacional"||d.tipoCompra==="mixto")&&d.estado==="pendiente"?`
