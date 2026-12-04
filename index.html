@@ -27,7 +27,7 @@ small{color:var(--g)}h3{margin:4px 0 8px}
 </style>
 </head>
 <body>
-<header>COLDERMAN<small>Control de inventario · versión de prueba</small></header>
+<header>COLDERMAN<small>Control de inventario · versión 5 · guarda con diferencias</small></header>
 <nav></nav>
 <main></main>
 <script>
@@ -99,7 +99,7 @@ function contar(){
   <select id="rango"><option value="pocas">Solo productos con 1 a 3 unidades</option><option value="todos">Todos los productos de la bodega</option></select>
   <input id="quien" placeholder="¿Quién cuenta?">
   <button class="b" onclick="iniciar(this)">Empezar conteo</button></div>`;return}
- m.innerHTML=`<div class="c"><h3>${esc(a.cat)}</h3><small>${esc(a.quien)} · ${esc(a.inicio)} · Conteo ciego: no se muestra el stock del sistema</small>
+ m.innerHTML=`<div class="c"><h3>${esc(a.cat)}</h3><small>${esc(a.quien)} · ${esc(a.inicio)}</small>
  <input placeholder="Buscar código o nombre" value="${esc(q)}" oninput="q=this.value;lista()"></div><div id="av"></div><div id="l"></div>
  ${a.rev?'':'<button class="b" onclick="revisar()">Revisar diferencias</button><button class="b s" onclick="cancelar()">Cancelar conteo</button>'}`;
  lista();
@@ -129,7 +129,7 @@ function lista(){
   if(!(i.sku+' '+i.nom).toLowerCase().includes(t))return'';
   const mal=a.rev&&dif(i)!==0;
   if(a.rev&&!mal)return'';
-  return `<div class="c ${mal?'mal':i.c!==''?'ok':''}"><b>${esc(i.sku)}</b> ${i.sis===1?'<span class="tag">ÚNICA UNIDAD</span>':''}<br><small>${esc(i.nom)}</small>
+  return `<div class="c ${mal?'mal':i.c!==''?'ok':''}"><b>${esc(i.sku)}</b> ${i.sis===1?'<span class="tag">ÚNICA UNIDAD</span>':''}<br><small>${esc(i.nom)}</small><div style="margin:6px 0;font-size:16px">Bsale: <b>${i.sis}</b>${i.aj?` · Esperado con movimientos: <b>${i.sis+i.aj}</b>`:''}</div>
   ${!a.rev?`<div class="paso"><button onclick="paso(${n},-1)">−</button><input type="number" min="0" inputmode="numeric" placeholder="Cantidad" value="${esc(i.c)}" oninput="D.act.items[${n}].c=this.value;save();avance()"><button onclick="paso(${n},1)">+</button></div>`:
   `<p>Esperado <b>${i.sis+i.aj}</b> (Bsale ${i.sis}, movimientos ${i.aj}) · Contado <b>${final(i)}</b> · Diferencia <b>${dif(i)}</b></p>
   <input type="number" min="0" placeholder="Reconteo (opcional)" value="${esc(i.c2)}" onchange="D.act.items[${n}].c2=this.value;save();lista()">
