@@ -1427,6 +1427,7 @@ function construirCardsLista(hoy){
               ${d.nDoc?`<span class="meta-pill">📄 ${d.nDoc}</span>`:""}
               ${d.tracking?`<span class="meta-pill">🔎 ${d.tracking}</span>`:""}
             </div>
+            ${ubicPendienteHtml(d)}
             ${(()=>{ const m=productosCoincidentes(d,qBusq); if(!m.length) return ""; return `<div style="margin-top:7px;display:flex;flex-wrap:wrap;gap:5px">${m.slice(0,3).map(x=>`<span style="font-size:11px;font-weight:800;color:#f59e0b;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.3);border-radius:8px;padding:2px 8px">×${x.qty} ${escapeHtml(x.cod||"")}${x.pesado?" ⚖️":""} <span style="font-weight:600;color:#bbb">${escapeHtml(x.desc.slice(0,28))}</span></span>`).join("")}</div>`; })()}
           </div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px">
@@ -1974,7 +1975,7 @@ async function cargarUbicaciones(forzar){
     let stock={}, stockFecha="";
     try{
       const sd=await fs.collection("localizador").doc("compresores-stock").get();
-      if(sd.exists){ const j=JSON.parse(sd.data().value); stockFecha=j.date||""; Object.entries(j.values||{}).forEach(([k,v])=>{ stock[locNormalizar(String(k).replace(/\s+/g,""))]=Number(v); }); }
+      if(sd.exists){ const j=JSON.parse(sd.data().value); stockFecha=j.date||""; Object.entries(j.values||{}).forEach(([k,v])=>{ const kk=String(k).replace(/\s+/g,"").toUpperCase(); stock[kk]=Number(v); const kn=locNormalizar(kk); if(!(kn in stock)) stock[kn]=Number(v); }); }
     }catch(e){ console.warn("stock:",e); }
     state.ubic=data; state.stock=stock; state.stockFecha=stockFecha; state.ubicT=Date.now();
     try{ localStorage.setItem("ubicCache",JSON.stringify({t:state.ubicT,data,stock,stockFecha})); }catch(e){}
@@ -1991,8 +1992,17 @@ function ubicacionDe(cod){
 }
 function stockDe(cod){
   const st=state.stock; if(!st) return null;
-  const v=st[locNormalizar(cod)];
+  const raw=String(cod||"").trim().toUpperCase();
+  const v=(raw in st)?st[raw]:st[locNormalizar(raw)];
   return (v===undefined||isNaN(v))?null:v;
+}
+function ubicPendienteHtml(d){
+  if(!state.ubic||d.estado!=="pendiente") return "";
+  const pr=productosResumen(d).filter(x=>x.cod); if(!pr.length) return "";
+  return `<div style="margin-top:8px;padding:6px 8px;background:rgba(255,255,255,.035);border-radius:10px;border-left:3px solid #5eead4">${pr.slice(0,6).map(x=>{
+    const t=ubicacionDe(x.cod), sk=stockDe(x.cod);
+    const col=sk===null?"#6b7280":sk<=0?"#f87171":sk<x.qty?"#fbbf24":"#6ee7b7";
+    return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:12px;line-height:1.7"><span style="font-weight:800;color:#e5e7eb">×${x.qty}</span><span style="font-weight:800;color:#f59e0b">${escapeHtml(x.cod)}</span>${t?`<span style="font-weight:800;color:#5eead4">📍 ${escapeHtml(t)}</span>`:`<span style="color:#6b7280">📍 sin ubicación</span>`}${sk!==null?`<span style="font-weight:800;color:${col}">📦 ${sk}${sk<x.qty?" (no alcanza)":""}</span>`:""}</div>`;}).join("")}${pr.length>6?`<div style="font-size:10px;color:#888">+${pr.length-6} más</div>`:""}</div>`;
 }
 function ubicLineaHtml(cod){
   if(!state.ubic) return "";
@@ -2552,7 +2562,7 @@ function renderDetalle(){
       <div style="font-size:13px;color:#aaa;font-weight:700;margin:16px 0 10px">DOCUMENTO ORIGINAL</div>
       ${d.docUrl?`<a href="${escapeHtml(d.docUrl)}" target="_blank" rel="noopener" class="btn-secondary" style="display:block;text-align:center;text-decoration:none;padding:12px;margin:0 0 12px;border-radius:14px;font-weight:800">📄 Ver factura en Bsale</a>`:""}
       ${docImg?`<div class="gallery"><div class="thumb" data-doc-open="1"><img src="${docImg}" alt="Documento" /><div class="thumb-label">Documento</div></div></div>`:cargandoImgs?`<div style="color:#777;font-size:13px;margin-bottom:16px">⏳ Cargando foto...</div>`:`<div style="color:#555;font-size:13px;margin-bottom:16px">Sin documento adjunto.</div>`}
-      ${(Array.isArray(d.productos)&&d.productos.length)?`<div style="font-size:13px;color:#aaa;font-weight:700;margin:16px 0 10px">⚠️ PRODUCTOS (VERIFICA EL CÓDIGO)</div><div style="margin-bottom:16px">${d.productos.map(p=>`<div style="background:#1a1a1a;border:1px solid #3b2400;border-radius:12px;padding:10px 14px;margin-bottom:8px"><div style="font-size:16px;font-weight:900;color:#ff8c00;letter-spacing:.5px">${p.codigo||"(sin código)"}${empresaDeProducto(d,p)?` <span style="font-size:11px;font-weight:800;color:#ccc;background:#111;border:1px solid #3b2400;border-radius:999px;padding:2px 8px;vertical-align:middle">🏭 ${empresaDeProducto(d,p)}</span>`:""}</div>${p.descripcion?`<div style="font-size:12px;color:#bbb;margin-top:2px">${p.descripcion}</div>`:""}${(empresaDeProducto(d,p)&&getAgencyLabel(d))?`<div style="font-size:12px;color:#3b82f6;font-weight:800;margin-top:4px">🚚 Se despacha por: ${escapeHtml(getAgencyLabel(d))}</div>`:""}</div>`).join("")}</div>`:""}
+      ${(Array.isArray(d.productos)&&d.productos.length)?`<div style="font-size:13px;color:#aaa;font-weight:700;margin:16px 0 10px">⚠️ PRODUCTOS (VERIFICA EL CÓDIGO)</div><div style="margin-bottom:16px">${d.productos.map(p=>`<div style="background:#1a1a1a;border:1px solid #3b2400;border-radius:12px;padding:10px 14px;margin-bottom:8px"><div style="font-size:16px;font-weight:900;color:#ff8c00;letter-spacing:.5px">${p.codigo||"(sin código)"}${empresaDeProducto(d,p)?` <span style="font-size:11px;font-weight:800;color:#ccc;background:#111;border:1px solid #3b2400;border-radius:999px;padding:2px 8px;vertical-align:middle">🏭 ${empresaDeProducto(d,p)}</span>`:""}</div>${p.codigo&&state.ubic?(()=>{const _c=String(p.codigo).trim(),t=ubicacionDe(_c),sk=stockDe(_c);return `<div style="display:flex;flex-wrap:wrap;gap:3px 12px;font-size:13px;font-weight:800;margin-top:4px">${t?`<span style="color:#5eead4">📍 ${escapeHtml(t)}</span>`:`<span style="color:#6b7280;font-weight:600">📍 sin ubicación registrada</span>`}${sk!==null?`<span style="color:${sk<=0?"#f87171":sk<=2?"#fbbf24":"#6ee7b7"}">📦 Stock: ${sk}</span>`:""}</div>`;})():""}${p.descripcion?`<div style="font-size:12px;color:#bbb;margin-top:2px">${p.descripcion}</div>`:""}${(empresaDeProducto(d,p)&&getAgencyLabel(d))?`<div style="font-size:12px;color:#3b82f6;font-weight:800;margin-top:4px">🚚 Se despacha por: ${escapeHtml(getAgencyLabel(d))}</div>`:""}</div>`).join("")}</div>`:""}
       ${(d.tipoCompra==="nacional"||d.tipoCompra==="mixto")&&d.estado==="pendiente"?`
       <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;color:${d.documentosListos?"#10b981":"#8a8f98"};cursor:pointer;background:${d.documentosListos?"#002a1a":"#1a1a1a"};border:1px solid ${d.documentosListos?"#10b981":"#333"};border-radius:12px;padding:10px 14px;margin:16px 0">
         <input type="checkbox" id="chkDocumentosListos" ${d.documentosListos?"checked":""} style="accent-color:#10b981;width:17px;height:17px;cursor:pointer" />
