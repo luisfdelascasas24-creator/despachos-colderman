@@ -329,7 +329,7 @@ let state={
   filtroDia:"todos",
   filtroAgencia:"",
   revSoloPend:false,
-  docsBsale:null, docsCargando:false, docsError:"", docsDias:2, docsBoletas:false, cotis:null, cotisCargando:false, cotisError:"", cotisDias:2, cotisVerSubidas:false, cotisActualizado:0, docsVinculos:(()=>{try{return JSON.parse(localStorage.getItem("docsVinc")||"{}")||{}}catch{return {}}})(), docsSoloFalta:true, docsActualizado:0, docsDescartados:(()=>{try{return JSON.parse(localStorage.getItem("docsDesc")||"{}")||{}}catch{return {}}})(),
+  docsBsale:null, docsCargando:false, docsError:"", docsDias:2, docsBoletas:false, revTab:"despacho", cotis:null, cotisCargando:false, cotisError:"", cotisDias:2, cotisVerSubidas:false, cotisActualizado:0, docsVinculos:(()=>{try{return JSON.parse(localStorage.getItem("docsVinc")||"{}")||{}}catch{return {}}})(), docsSoloFalta:true, docsActualizado:0, docsDescartados:(()=>{try{return JSON.parse(localStorage.getItem("docsDesc")||"{}")||{}}catch{return {}}})(),
   statsAbierto:false,
   statsPeriodo:"mes",
   filtroFecha:"",
@@ -1828,10 +1828,19 @@ async function abrirCamaraTrasera(alTerminar){
   let modo="environment";
   let stream=null;
   // 1) la cámara que ya elegiste antes (se recuerda)  2) la trasera por modo  3) si el teléfono igual dio la frontal, buscarla por nombre
-  let pref=""; try{ pref=localStorage.getItem("camTraseraId")||""; }catch(e){}
+  let pref=""; try{ pref=localStorage.getItem("camPrefId2")||""; }catch(e){}
   if(pref) stream=await intentar({video:{deviceId:{exact:pref},width:{ideal:1920}},audio:false});
   if(!stream) stream=await abrir(modo);
   if(!stream){ showToast("No se pudo abrir la cámara dentro de la app ("+(ultimoError||"sin permiso")+"). Se usa la del teléfono"); fallback(); return; }
+  const sinInfo=st=>{ try{ const t=st.getVideoTracks()[0]; return !(t.getSettings()||{}).facingMode && !/front|frontal|delantera|selfie|back|rear|trasera|environment|posterior/i.test(t.label||""); }catch(e){ return false; } };
+  if(!pref && sinInfo(stream)){
+    try{
+      const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput");
+      if(cams.length>1 && cams[0].deviceId && cams[0].deviceId!==idActual(stream)){
+        const s2=await intentar({video:{deviceId:{exact:cams[0].deviceId},width:{ideal:1920}},audio:false}); if(s2){ stream.getTracks().forEach(t=>t.stop()); stream=s2; }
+      }
+    }catch(e){}
+  }
   if(esFrontal(stream)){
     try{
       const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput");
@@ -1858,7 +1867,7 @@ async function abrirCamaraTrasera(alTerminar){
   const mostrar=()=>{
     video.srcObject=stream; try{ video.play(); }catch(e){}
     let txt=""; try{ const t=stream.getVideoTracks()[0], st=(t.getSettings&&t.getSettings())||{}; txt=(esFrontal(stream)?"Frontal":"Trasera")+(st.facingMode?" · "+st.facingMode:"")+(t.label?" · "+t.label:""); }catch(e){}
-    ov.querySelector("#camInfo").textContent=txt;
+    ov.querySelector("#camInfo").textContent=txt+(((()=>{ try{ return (stream.getVideoTracks()[0].getSettings()||{}).deviceId||""; }catch(e){ return ""; } })())?" · id "+String((()=>{ try{ return stream.getVideoTracks()[0].getSettings().deviceId; }catch(e){ return ""; } })()).slice(0,6):"");
   };
   mostrar();
   const cerrar=()=>{ try{ stream.getTracks().forEach(t=>t.stop()); }catch(e){} ov.remove(); };
@@ -1871,14 +1880,14 @@ async function abrirCamaraTrasera(alTerminar){
       const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput");
       if(cams.length>1){ const idx=Math.max(0,cams.findIndex(c=>c.label&&stream.getVideoTracks()[0]&&c.label===stream.getVideoTracks()[0].label)); const sig=cams[(idx+1)%cams.length]; s2=await intentar({video:{deviceId:{exact:sig.deviceId}},audio:false}); }
     }catch(e){} }
-    if(s2){ stream=s2; modo=otro; try{ if(!esFrontal(stream)&&idActual(stream)) localStorage.setItem("camTraseraId",idActual(stream)); }catch(e){} } else { stream=await abrir(modo)||stream; showToast("No se pudo cambiar de cámara"); }
+    if(s2){ stream=s2; modo=otro; } else { stream=await abrir(modo)||stream; showToast("No se pudo cambiar de cámara"); }
     mostrar();
   };
   ov.querySelector("#camCancel").onclick=cerrar;
   ov.querySelector("#camShot").onclick=()=>{
     const w=video.videoWidth, h=video.videoHeight; if(!w||!h) return;
     const cv=document.createElement("canvas"); cv.width=w; cv.height=h; cv.getContext("2d").drawImage(video,0,0,w,h);
-    cv.toBlob(b=>{ if(!b) return; fotos.push(new File([b],"ticket-"+Date.now()+".jpg",{type:"image/jpeg"})); ov.querySelector("#camN").textContent=fotos.length; showToast("📸 Foto "+fotos.length+" tomada"); },"image/jpeg",0.88);
+    cv.toBlob(b=>{ if(!b) return; fotos.push(new File([b],"ticket-"+Date.now()+".jpg",{type:"image/jpeg"})); try{ if(idActual(stream)) localStorage.setItem("camPrefId2",idActual(stream)); }catch(e){} ov.querySelector("#camN").textContent=fotos.length; showToast("📸 Foto "+fotos.length+" tomada"); },"image/jpeg",0.88);
   };
   ov.querySelector("#camDone").onclick=()=>{ const f=fotos.slice(); cerrar(); if(f.length) alTerminar(f); };
 }
@@ -1924,7 +1933,55 @@ function productosRevisionHtml(d){
   const mas=ps.length>4?`<div style="font-size:11px;color:#6b7280">+${ps.length-4} más</div>`:"";
   return `<div style="margin-top:6px;padding-top:6px;border-top:1px dashed rgba(255,255,255,.08);display:grid;gap:3px">${vis}${mas}</div>`;
 }
+// ===== Entrega en bodega (para quien atiende en bodega) =====
+function despachosBodega(){ return state.despachos.filter(d=>d.destino==="bodega" && d.estado!=="entregado"); }
+function revTabsHtml(){
+  const nb=despachosBodega().filter(d=>d.estado==="empacado").length, nd=despachosParaRevision().length;
+  return `<div style="display:flex;gap:8px;margin-bottom:14px">
+    <button type="button" class="chip ${state.revTab!=="bodega"?"active":""}" data-rev-tab="despacho" style="flex:1;justify-content:center;padding:12px 8px;font-weight:800">🚚 Salen a despacho (${nd})</button>
+    <button type="button" class="chip ${state.revTab==="bodega"?"active":""}" data-rev-tab="bodega" style="flex:1;justify-content:center;padding:12px 8px;font-weight:800">🏭 Se entrega en bodega (${nb})</button>
+  </div>`;
+}
+function bodegaCardHtml(d,listo){
+  const r=retiroInfo(d), pr=productosResumen(d), ver=pr.slice(0,6), extra=pr.length-ver.length;
+  const q=normalizeText([d.nombre,d.rut,d.nDoc,...pr.map(x=>x.cod)].join(" "));
+  return `<div class="card bod-card" data-q="${escapeHtml(q)}" style="padding:12px 14px;margin-bottom:10px;border-left:4px solid ${listo?"#10b981":"#6b7280"};${listo?"":"opacity:.7"}">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+      <div style="min-width:0">
+        <div style="font-size:15px;font-weight:900;color:#fff;word-break:break-word">${escapeHtml(d.nombre||"")}</div>
+        <div style="font-size:12px;color:#9ca3af;margin-top:2px">${d.rut?"🪪 "+escapeHtml(d.rut):"🪪 sin RUT"}${d.nDoc?" · 📄 "+escapeHtml(d.nDoc):""}</div>
+      </div>
+      ${r?`<span class="badge" style="flex:none;color:${r.color};border-color:${r.color};background:${r.bg};font-weight:900">${r.txt}</span>`:""}
+    </div>
+    ${ver.length?`<div style="margin-top:8px;padding:6px 8px;background:rgba(255,255,255,.035);border-radius:10px;border-left:3px solid ${pr.some(x=>x.pesado)?"#f59e0b":"rgba(255,255,255,.15)"}">
+      ${ver.map(x=>`<div style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.8;min-width:0"><span style="flex:none;font-weight:800;color:#e5e7eb;background:rgba(255,255,255,.08);border-radius:6px;padding:0 6px">×${x.qty}</span><span style="flex:none;font-weight:800;color:#f59e0b">${escapeHtml(x.cod||"s/c")}</span>${x.pesado?`<span style="flex:none;font-size:10px;font-weight:800;color:#fff;background:#b45309;border-radius:6px;padding:0 5px">⚖️ pesado</span>`:""}<span style="flex:1 1 auto;min-width:0;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(x.desc)}</span></div>`).join("")}
+      ${extra>0?`<div style="font-size:11px;color:#888">+${extra} producto${extra>1?"s":""} más</div>`:""}</div>`:`<div style="font-size:12px;color:#777;margin-top:8px">Sin productos registrados</div>`}
+    <div style="display:flex;gap:8px;margin-top:10px">
+      ${listo?`<button type="button" class="btn-primary" data-bod-entregar="${d.id}" style="flex:1;padding:11px 10px;font-size:13px;background:#10b981">✅ Entregado al cliente</button>`:`<div style="flex:1;font-size:12px;color:#9ca3af;align-self:center">⏳ Aún no empacado</div>`}
+      <button type="button" class="chip" data-rev-abrir="${d.id}" style="flex:none">Abrir</button>
+    </div>
+  </div>`;
+}
+function renderBodega(){
+  const todos=despachosBodega();
+  const orden=(a,b)=>{ const ra=retiroInfo(a), rb=retiroInfo(b); const pa=ra&&(ra.tipo==="hoy"||ra.tipo==="vencido")?0:1, pb=rb&&(rb.tipo==="hoy"||rb.tipo==="vencido")?0:1; return pa-pb||(b.ts||0)-(a.ts||0); };
+  const listos=todos.filter(d=>d.estado==="empacado").sort(orden);
+  const noListos=todos.filter(d=>d.estado!=="empacado").sort(orden);
+  return `
+    <div class="header"><button class="btn-back" id="btnBack">←</button><span style="font-weight:700;font-size:16px">Se entrega en bodega</span><div style="width:40px"></div></div>
+    <div class="page">
+      ${revTabsHtml()}
+      <div class="card" style="padding:14px 16px;margin-bottom:14px">
+        <div style="font-size:22px;font-weight:900;color:${listos.length?"#10b981":"#9ca3af"}">${listos.length} listo${listos.length===1?"":"s"} para entregar</div>
+        <div style="font-size:12px;color:#999;margin-top:4px">Pedidos empacados que el cliente retira en bodega. Al entregarlo, toca <b>✅ Entregado al cliente</b>.</div>
+        <input id="bodBuscar" type="search" placeholder="🔍 Buscar cliente, RUT o código…" autocomplete="off" style="width:100%;margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--line2,#333);background:rgba(255,255,255,.04);color:#fff;font-size:14px">
+      </div>
+      ${listos.length?listos.map(d=>bodegaCardHtml(d,true)).join(""):`<div style="text-align:center;color:#9ca3af;padding:22px">No hay pedidos listos para entregar en bodega</div>`}
+      ${noListos.length?`<div style="font-weight:900;color:#9ca3af;font-size:14px;margin:18px 0 8px">⏳ Aún no empacados (${noListos.length})</div>${noListos.map(d=>bodegaCardHtml(d,false)).join("")}`:""}
+    </div>`;
+}
 function renderRevision(){
+  if(state.revTab==="bodega") return renderBodega();
   const todos=despachosParaRevision();
   const revisados=todos.filter(d=>d.revisado).length;
   const lista=state.revSoloPend?todos.filter(d=>!d.revisado):todos;
@@ -1935,6 +1992,7 @@ function renderRevision(){
   return `
     <div class="header"><button class="btn-back" id="btnBack">←</button><span style="font-weight:700;font-size:16px">Revisión antes de despachar</span><div style="width:40px"></div></div>
     <div class="page">
+      ${revTabsHtml()}
       <div class="card" style="padding:16px;margin-bottom:14px">
         <div style="font-size:22px;font-weight:900;color:${todos.length&&revisados===todos.length?"#10b981":"#f59e0b"}">${revisados} de ${todos.length} revisados</div>
         <div style="height:8px;background:rgba(255,255,255,.08);border-radius:6px;margin:10px 0"><div style="height:8px;width:${todos.length?Math.round(revisados*100/todos.length):0}%;background:linear-gradient(90deg,#10b981,#34d399);border-radius:6px"></div></div>
@@ -1971,7 +2029,11 @@ function renderRevision(){
 }
 function bindRevision(){
   document.getElementById("btnBack").onclick=volverUnPaso;
-  document.getElementById("btnRevSoloPend").onclick=()=>setState({revSoloPend:!state.revSoloPend});
+  document.querySelectorAll("[data-rev-tab]").forEach(b=>{ b.onclick=()=>{ window.scrollTo(0,0); setState({revTab:b.dataset.revTab}); }; });
+  const bSol=document.getElementById("btnRevSoloPend"); if(bSol) bSol.onclick=()=>setState({revSoloPend:!state.revSoloPend});
+  const bb=document.getElementById("bodBuscar");
+  if(bb) bb.oninput=()=>{ const q=normalizeText(bb.value); document.querySelectorAll(".bod-card").forEach(c=>{ c.style.display=(!q||c.dataset.q.includes(q))?"":"none"; }); };
+  document.querySelectorAll("[data-bod-entregar]").forEach(b=>{ b.onclick=()=>{ const d=state.despachos.find(x=>x.id===+b.dataset.bodEntregar); if(!d) return; if(!confirm(`¿Entregaste el pedido de ${d.nombre} en bodega?\n\nSe marcará como ENTREGADO.`)) return; const y=window.scrollY; dbEstado(d.id,d.fbKey,"entregado"); render(); window.scrollTo(0,y); }; });
   document.querySelectorAll("[data-rev-chk]").forEach(cb=>{ cb.onchange=()=>{ const y=window.scrollY; dbRevisado(+cb.dataset.revChk,cb.checked); render(); window.scrollTo(0,y); }; });
   document.querySelectorAll("[data-rev-abrir]").forEach(b=>{ b.onclick=()=>irADetalle(+b.dataset.revAbrir); });
   document.querySelectorAll("[data-rev-entregar]").forEach(b=>{ b.onclick=()=>{
@@ -2025,7 +2087,9 @@ function renderLista(){
     ${(()=>{
       const n=despachosParaRevision().length;
       const porT={}; despachosParaRevision().forEach(d=>{ const k=getAgencyLabel(d)||"Sin transporte"; porT[k]=(porT[k]||0)+1; });
-      const resumen=Object.entries(porT).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,c])=>`<span style="display:inline-block;background:rgba(0,0,0,.25);border-radius:999px;padding:2px 9px;margin:3px 3px 0 0;font-size:11px;font-weight:700">${escapeHtml(k)} · ${c}</span>`).join("");
+      const nBod=despachosBodega().filter(d=>d.estado==="empacado").length;
+      if(nBod) porT["🏭 Se entrega en bodega"]=nBod;
+      const resumen=Object.entries(porT).sort((a,b)=>b[1]-a[1]).slice(0,6).map(([k,c])=>`<span style="display:inline-block;background:rgba(0,0,0,.25);border-radius:999px;padding:2px 9px;margin:3px 3px 0 0;font-size:11px;font-weight:700">${escapeHtml(k)} · ${c}</span>`).join("");
       return `<button type="button" id="btnIrRevision" class="btn-primary" style="width:100%;margin-bottom:12px;padding:12px 14px;font-size:15px;text-align:center">✅ Revisión antes de despachar${n?` · ${n} empacado${n>1?"s":""}`:""}${resumen?`<div style="font-weight:600;line-height:1.2;text-align:center">${resumen}</div>`:""}</button>`;
     })()}
     ${(()=>{
