@@ -1823,9 +1823,22 @@ async function abrirCamaraTrasera(alTerminar){
     if(modo==="environment") return await intentar({video:{facingMode:{exact:"environment"},width:{ideal:1920}},audio:false}) || await intentar({video:{facingMode:{ideal:"environment"},width:{ideal:1920}},audio:false});
     return await intentar({video:{facingMode:{ideal:"user"}},audio:false});
   };
+  const idActual=st=>{ try{ return (st.getVideoTracks()[0].getSettings()||{}).deviceId||""; }catch(e){ return ""; } };
+  const esFrontal=st=>{ try{ const t=st.getVideoTracks()[0], f=(t.getSettings()||{}).facingMode; return f==="user"||/front|frontal|delantera|selfie/i.test(t.label||""); }catch(e){ return false; } };
   let modo="environment";
-  let stream=await abrir(modo);
+  let stream=null;
+  // 1) la cámara que ya elegiste antes (se recuerda)  2) la trasera por modo  3) si el teléfono igual dio la frontal, buscarla por nombre
+  let pref=""; try{ pref=localStorage.getItem("camTraseraId")||""; }catch(e){}
+  if(pref) stream=await intentar({video:{deviceId:{exact:pref},width:{ideal:1920}},audio:false});
+  if(!stream) stream=await abrir(modo);
   if(!stream){ showToast("No se pudo abrir la cámara dentro de la app ("+(ultimoError||"sin permiso")+"). Se usa la del teléfono"); fallback(); return; }
+  if(esFrontal(stream)){
+    try{
+      const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput");
+      const trasera=cams.find(d=>/back|rear|trasera|environment|posterior/i.test(d.label||"")) || cams.find(d=>d.deviceId!==idActual(stream)&&!/front|frontal|delantera|selfie/i.test(d.label||""));
+      if(trasera){ const s2=await intentar({video:{deviceId:{exact:trasera.deviceId},width:{ideal:1920}},audio:false}); if(s2){ stream.getTracks().forEach(t=>t.stop()); stream=s2; } }
+    }catch(e){}
+  }
   const fotos=[];
   const ov=document.createElement("div");
   ov.id="camOverlay";
@@ -1844,7 +1857,7 @@ async function abrirCamaraTrasera(alTerminar){
   const video=ov.querySelector("#camVideo");
   const mostrar=()=>{
     video.srcObject=stream; try{ video.play(); }catch(e){}
-    let txt=""; try{ const t=stream.getVideoTracks()[0], st=(t.getSettings&&t.getSettings())||{}; txt=(modo==="environment"?"Trasera":"Frontal")+(st.facingMode?" · "+st.facingMode:"")+(t.label?" · "+t.label:""); }catch(e){}
+    let txt=""; try{ const t=stream.getVideoTracks()[0], st=(t.getSettings&&t.getSettings())||{}; txt=(esFrontal(stream)?"Frontal":"Trasera")+(st.facingMode?" · "+st.facingMode:"")+(t.label?" · "+t.label:""); }catch(e){}
     ov.querySelector("#camInfo").textContent=txt;
   };
   mostrar();
@@ -1858,7 +1871,7 @@ async function abrirCamaraTrasera(alTerminar){
       const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput");
       if(cams.length>1){ const idx=Math.max(0,cams.findIndex(c=>c.label&&stream.getVideoTracks()[0]&&c.label===stream.getVideoTracks()[0].label)); const sig=cams[(idx+1)%cams.length]; s2=await intentar({video:{deviceId:{exact:sig.deviceId}},audio:false}); }
     }catch(e){} }
-    if(s2){ stream=s2; modo=otro; } else { stream=await abrir(modo)||stream; showToast("No se pudo cambiar de cámara"); }
+    if(s2){ stream=s2; modo=otro; try{ if(!esFrontal(stream)&&idActual(stream)) localStorage.setItem("camTraseraId",idActual(stream)); }catch(e){} } else { stream=await abrir(modo)||stream; showToast("No se pudo cambiar de cámara"); }
     mostrar();
   };
   ov.querySelector("#camCancel").onclick=cerrar;
