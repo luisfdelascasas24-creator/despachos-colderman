@@ -1688,17 +1688,43 @@ async function cargarCotis(silencioso){
     const j=await r.json().catch(()=>({}));
     if(!r.ok||j.error) throw new Error(j.error||("Error "+r.status));
     state.cotis=Array.isArray(j.items)?j.items:[]; state.cotisActualizado=Date.now();
+    try{   // facturas de los últimos 7 días, para saber qué cotizaciones ya se facturaron (si falla, simplemente no se oculta nada)
+      const r2=await fetch(`${WORKER_BASE}/bsale-docs?dias=7`,{headers:{"X-App-Secret":APP_SHARED_SECRET}});
+      const j2=await r2.json().catch(()=>({}));
+      state.cotisFacts=(r2.ok&&Array.isArray(j2.items))?j2.items.filter(f=>!/boleta/i.test(f.tipo||"")):[];
+    }catch(e){ state.cotisFacts=[]; }
   }catch(e){ state.cotisError="No se pudo leer Bsale ("+(e.message||e)+")"; }
   state.cotisCargando=false;
   if(state.view==="cotizaciones"){ const y=window.scrollY; render(); window.scrollTo(0,y); }
 }
 // Una cotización "ya está" si hay un despacho con su N° Y el mismo RUT
+// Además se detecta si la cotización ya pasó a FACTURA:
+//  - segura: la factura referencia el N° de la cotización y es del mismo RUT
+//  - probable: mismo RUT y mismo total, emitida el mismo día o después (cada factura sirve para una sola cotización)
 function cotisAnalizadas(){
   const lista=Array.isArray(state.cotis)?state.cotis:[];
+  const facts=Array.isArray(state.cotisFacts)?state.cotisFacts:[];
+  const usadas=new Set();
+  const orden=lista.slice().sort((a,b)=>(a.hora||a.fecha||0)-(b.hora||b.fecha||0));
+  const mapa=new Map();
+  orden.forEach(c=>{
+    const n=_numDoc(c.numero), r=rutLimpio(c.rut);
+    let fact=null, tipo="";
+    if(n&&r){
+      fact=facts.find(f=>!usadas.has(f.id)&&rutLimpio(f.rut)===r&&(f.referencias||[]).some(x=>_numDoc(x)===n));
+      if(fact) tipo="segura";
+      else if(c.total){
+        fact=facts.find(f=>!usadas.has(f.id)&&rutLimpio(f.rut)===r&&Number(f.total)===Number(c.total)&&(f.fecha||0)>=(c.fecha||0));
+        if(fact) tipo="probable";
+      }
+    }
+    if(fact) usadas.add(fact.id);
+    mapa.set(c.id,{fact,tipoFact:tipo});
+  });
   return lista.map(c=>{
     const n=_numDoc(c.numero), r=rutLimpio(c.rut);
     const d=state.despachos.find(x=>_numDoc(x.nDoc)===n && n && r && rutLimpio(x.rut)===r);
-    return {c,d};
+    return {c,d,...mapa.get(c.id)};
   });
 }
 async function crearDesdeCoti(id,btn){
@@ -1720,17 +1746,17 @@ function irACotis(){
   setState({view:"cotizaciones"});
   if(!state.cotis || Date.now()-state.cotisActualizado>60000) cargarCotis(true);
 }
-function cotisCardHtml({c,d}){
+function cotisCardHtml({c,d,fact,tipoFact}){
   const fmtH=t=>t?new Date(t*1000).toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit",timeZone:"America/Santiago",hour12:false}):"";
   const fmtF=t=>t?new Date(t*1000).toLocaleDateString("es-CL",{day:"2-digit",month:"2-digit",timeZone:"America/Santiago"}):"";
-  return `<div class="section-card" style="padding:11px 12px;margin-bottom:8px;border-left:4px solid ${d?"#10b981":"#f59e0b"};${d?"opacity:.6":""}">
+  return `<div class="section-card" style="padding:11px 12px;margin-bottom:8px;border-left:4px solid ${d?"#10b981":fact?"#818cf8":"#f59e0b"};${(d||fact)?"opacity:.6":""}">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
         <div style="font-size:14px;font-weight:800;color:#fff;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(c.empresa||c.cliente||"(sin nombre)")}</div>
         <div style="flex:none;font-size:11px;color:#9ca3af">Cotiz. ${escapeHtml(c.numero)} · ${fmtF(c.hora||c.fecha)} ${fmtH(c.hora)}</div>
       </div>
       <div style="font-size:12px;color:#9ca3af;margin-top:2px">🪪 ${escapeHtml(c.rut||"s/rut")}${c.telefono?` · 📞 ${escapeHtml(c.telefono)}`:""}${c.total?` · $${Number(c.total).toLocaleString("es-CL")}`:""}</div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:7px">
-        <span style="font-size:11px;font-weight:800;color:${d?"#10b981":"#fbbf24"}">${d?"✅ Ya está en la app":"🆕 Sin despacho"}</span>
+        <span style="font-size:11px;font-weight:800;color:${d?"#10b981":fact?"#a5b4fc":"#fbbf24"}">${d?"✅ Ya está en la app":fact?(tipoFact==="segura"?"🧾 Ya facturada":"🧾 Probablemente ya facturada")+" (Factura "+escapeHtml(fact.numero)+")":"🆕 Sin despacho"}</span>
         <span style="display:flex;gap:6px;flex:none">
           ${d?`<button type="button" class="chip" data-coti-abrir="${d.id}">Abrir</button>`:`<button type="button" class="chip" data-coti-crear="${escapeHtml(c.id)}">➕ Crear despacho</button>`}
           ${c.url?`<a class="chip" href="${escapeHtml(c.url)}" target="_blank" rel="noopener" style="text-decoration:none">📄 Ver</a>`:""}
@@ -1745,7 +1771,7 @@ function cotisListaHtml(){
   if(state._cotisClave!==clave){ state._cotisClave=clave; state.cotisLimite=25; }
   const filtradas=todas.filter(x=>{
     if(q) return normalizeText([x.c.empresa,x.c.cliente,x.c.rut,x.c.numero].join(" ")).includes(q);
-    return state.cotisVerSubidas || !x.d;
+    return state.cotisVerSubidas || (!x.d && !x.fact);
   });
   const lim=state.cotisLimite||25, resto=filtradas.length-lim;
   if(!state.cotis) return "";
@@ -1754,13 +1780,13 @@ function cotisListaHtml(){
 }
 function renderCotis(){
   const todas=cotisAnalizadas();
-  const nuevas=todas.filter(x=>!x.d).length;
+  const nuevas=todas.filter(x=>!x.d&&!x.fact).length, ocultas=todas.length-nuevas;
   return `<div class="topbar" style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><button type="button" id="btnBack" class="btn-secondary" style="width:auto;padding:8px 12px">←</button><div style="font-size:17px;font-weight:800">📝 Cotizaciones de Bsale</div></div>
     <div class="section-card" style="padding:12px;margin-bottom:10px">
-      <div style="font-size:13px;color:#d1d5db">${state.cotis?`<b style="color:#fbbf24">${nuevas}</b> sin despacho · ${todas.length} cotizaciones en el período`:"Cargando…"}</div>
+      <div style="font-size:13px;color:#d1d5db">${state.cotis?`<b style="color:#fbbf24">${nuevas}</b> por despachar · ${ocultas} ya con despacho o facturadas (ocultas) · ${todas.length} en el período`:"Cargando…"}</div>
       <div class="chips" style="margin-top:10px">
         ${[[1,"Hoy"],[2,"Hoy y ayer"],[4,"4 días"],[21,"📚 Ver todas (3 semanas)"]].map(([k,l])=>`<button type="button" class="chip ${state.cotisDias===k?"active":""}" data-cotis-dias="${k}">${l}</button>`).join("")}
-        <button type="button" class="chip ${state.cotisVerSubidas?"active":""}" id="btnCotisSubidas">Ver también las ya subidas</button>
+        <button type="button" class="chip ${state.cotisVerSubidas?"active":""}" id="btnCotisSubidas">Ver también las ya subidas o facturadas</button>
         <button type="button" class="chip" id="btnCotisRefrescar">🔄</button>
       </div>
       <input id="cotisBuscar" type="search" placeholder="🔍 Buscar por cliente, RUT o N° de cotización…" autocomplete="off" value="${escapeHtml(state._cotisQ||"")}" style="width:100%;margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--line2,#333);background:rgba(255,255,255,.04);color:#fff;font-size:14px">
@@ -1784,6 +1810,44 @@ function bindCotis(){
   document.getElementById("btnCotisRefrescar").onclick=()=>cargarCotis(false);
   document.querySelectorAll("[data-cotis-dias]").forEach(b=>{ b.onclick=()=>{ state.cotisDias=+b.dataset.cotisDias; state.cotis=null; cargarCotis(false); }; });
   bindCotisLista();
+}
+// ================== Cámara trasera propia (dentro de la app) ==================
+// En la app instalada (WebView) el atributo capture="environment" a veces se ignora y abre la cámara frontal.
+// Pedimos la cámara trasera directamente; si no se puede, se usa la cámara normal del teléfono.
+async function abrirCamaraTrasera(alTerminar){
+  const fallback=()=>{ const i=document.getElementById("ticketCamInput"); if(i) i.click(); };
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ fallback(); return; }
+  const intentar=async c=>{ try{ return await navigator.mediaDevices.getUserMedia(c); }catch(e){ return null; } };
+  let stream=await intentar({video:{facingMode:{exact:"environment"},width:{ideal:1920}},audio:false})
+          || await intentar({video:{facingMode:{ideal:"environment"},width:{ideal:1920}},audio:false});
+  if(!stream){ showToast("No se pudo abrir la cámara trasera dentro de la app; se usa la del teléfono"); fallback(); return; }
+  try{
+    const st=stream.getVideoTracks()[0].getSettings&&stream.getVideoTracks()[0].getSettings();
+    if(st&&st.facingMode==="user"){
+      const back=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput").find(d=>/back|rear|trasera|environment/i.test(d.label));
+      if(back){ const s2=await intentar({video:{deviceId:{exact:back.deviceId},width:{ideal:1920}},audio:false}); if(s2){ stream.getTracks().forEach(t=>t.stop()); stream=s2; } }
+    }
+  }catch(e){}
+  const fotos=[];
+  const ov=document.createElement("div");
+  ov.id="camOverlay";
+  ov.style.cssText="position:fixed;inset:0;z-index:99999;background:#000;display:flex;flex-direction:column";
+  ov.innerHTML=`<video id="camVideo" autoplay playsinline muted style="flex:1;min-height:0;width:100%;object-fit:contain;background:#000"></video>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px calc(14px + env(safe-area-inset-bottom));background:#111">
+      <button type="button" id="camCancel" class="btn-secondary" style="width:auto;padding:12px 16px">✖ Cancelar</button>
+      <button type="button" id="camShot" style="width:74px;height:74px;border-radius:50%;border:5px solid #fff;background:#f59e0b;font-size:26px;cursor:pointer">📸</button>
+      <button type="button" id="camDone" class="btn-primary" style="width:auto;padding:12px 16px">✅ Listo (<span id="camN">0</span>)</button>
+    </div>`;
+  document.body.appendChild(ov);
+  const video=ov.querySelector("#camVideo"); video.srcObject=stream; try{ video.play(); }catch(e){}
+  const cerrar=()=>{ stream.getTracks().forEach(t=>t.stop()); ov.remove(); };
+  ov.querySelector("#camCancel").onclick=cerrar;
+  ov.querySelector("#camShot").onclick=()=>{
+    const w=video.videoWidth, h=video.videoHeight; if(!w||!h) return;
+    const cv=document.createElement("canvas"); cv.width=w; cv.height=h; cv.getContext("2d").drawImage(video,0,0,w,h);
+    cv.toBlob(b=>{ if(!b) return; fotos.push(new File([b],"ticket-"+Date.now()+".jpg",{type:"image/jpeg"})); ov.querySelector("#camN").textContent=fotos.length; showToast("📸 Foto "+fotos.length+" tomada"); },"image/jpeg",0.88);
+  };
+  ov.querySelector("#camDone").onclick=()=>{ const f=fotos.slice(); cerrar(); if(f.length) alTerminar(f); };
 }
 function irARevision(){
   if(state.view==="lista") state.listScroll=window.scrollY;
@@ -2368,7 +2432,7 @@ function bindDetalle(){
   const btnDesc=document.getElementById("btnDescargarTodo"); if(btnDesc){ btnDesc.onclick=()=>{ if(ticketImgs.length){ const a=document.createElement("a"); a.href=ticketImgs[0]; a.download=filenameForTicket(d,0); a.click(); } else showToast("No hay ticket para descargar"); }; }
   document.getElementById("ticketUpload").onclick=()=>document.getElementById("ticketFileInput").click();
   document.getElementById("ticketFileInput").onchange=e=>guardarTickets(Array.from(e.target.files||[]));
-  document.getElementById("btnTicketCam").onclick=()=>document.getElementById("ticketCamInput").click();
+  document.getElementById("btnTicketCam").onclick=()=>abrirCamaraTrasera(files=>guardarTickets(files));
   document.getElementById("ticketCamInput").onchange=e=>{ guardarTickets(Array.from(e.target.files||[])); e.target.value=""; };
   const onPaste=e=>{ const items=e.clipboardData?.items; if(!items) return; const files=[]; for(const item of items){ if(item.type.startsWith("image/")){ e.preventDefault(); files.push(item.getAsFile()); } } if(files.length) guardarTickets(files); };
   document.addEventListener("paste",onPaste); window._pasteCleanup=()=>document.removeEventListener("paste",onPaste);
