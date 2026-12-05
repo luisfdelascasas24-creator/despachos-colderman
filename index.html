@@ -1816,31 +1816,51 @@ function bindCotis(){
 // Pedimos la cámara trasera directamente; si no se puede, se usa la cámara normal del teléfono.
 async function abrirCamaraTrasera(alTerminar){
   const fallback=()=>{ const i=document.getElementById("ticketCamInput"); if(i) i.click(); };
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ fallback(); return; }
-  const intentar=async c=>{ try{ return await navigator.mediaDevices.getUserMedia(c); }catch(e){ return null; } };
-  let stream=await intentar({video:{facingMode:{exact:"environment"},width:{ideal:1920}},audio:false})
-          || await intentar({video:{facingMode:{ideal:"environment"},width:{ideal:1920}},audio:false});
-  if(!stream){ showToast("No se pudo abrir la cámara trasera dentro de la app; se usa la del teléfono"); fallback(); return; }
-  try{
-    const st=stream.getVideoTracks()[0].getSettings&&stream.getVideoTracks()[0].getSettings();
-    if(st&&st.facingMode==="user"){
-      const back=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput").find(d=>/back|rear|trasera|environment/i.test(d.label));
-      if(back){ const s2=await intentar({video:{deviceId:{exact:back.deviceId},width:{ideal:1920}},audio:false}); if(s2){ stream.getTracks().forEach(t=>t.stop()); stream=s2; } }
-    }
-  }catch(e){}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ showToast("Esta app no permite usar la cámara interna: se abre la del teléfono"); fallback(); return; }
+  let ultimoError="";
+  const intentar=async c=>{ try{ return await navigator.mediaDevices.getUserMedia(c); }catch(e){ ultimoError=(e&&e.name)||String(e); return null; } };
+  const abrir=async(modo)=>{
+    if(modo==="environment") return await intentar({video:{facingMode:{exact:"environment"},width:{ideal:1920}},audio:false}) || await intentar({video:{facingMode:{ideal:"environment"},width:{ideal:1920}},audio:false});
+    return await intentar({video:{facingMode:{ideal:"user"}},audio:false});
+  };
+  let modo="environment";
+  let stream=await abrir(modo);
+  if(!stream){ showToast("No se pudo abrir la cámara dentro de la app ("+(ultimoError||"sin permiso")+"). Se usa la del teléfono"); fallback(); return; }
   const fotos=[];
   const ov=document.createElement("div");
   ov.id="camOverlay";
   ov.style.cssText="position:fixed;inset:0;z-index:99999;background:#000;display:flex;flex-direction:column";
-  ov.innerHTML=`<video id="camVideo" autoplay playsinline muted style="flex:1;min-height:0;width:100%;object-fit:contain;background:#000"></video>
+  ov.innerHTML=`<div style="position:relative;flex:1;min-height:0;display:flex">
+      <video id="camVideo" autoplay playsinline muted style="flex:1;min-height:0;width:100%;object-fit:contain;background:#000"></video>
+      <div id="camInfo" style="position:absolute;left:8px;top:8px;font-size:11px;color:#fff;background:rgba(0,0,0,.55);padding:3px 8px;border-radius:8px"></div>
+      <button type="button" id="camFlip" style="position:absolute;right:10px;top:10px;border:none;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font-size:14px;font-weight:800;padding:10px 14px;cursor:pointer">🔄 Cambiar cámara</button>
+    </div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px calc(14px + env(safe-area-inset-bottom));background:#111">
       <button type="button" id="camCancel" class="btn-secondary" style="width:auto;padding:12px 16px">✖ Cancelar</button>
       <button type="button" id="camShot" style="width:74px;height:74px;border-radius:50%;border:5px solid #fff;background:#f59e0b;font-size:26px;cursor:pointer">📸</button>
       <button type="button" id="camDone" class="btn-primary" style="width:auto;padding:12px 16px">✅ Listo (<span id="camN">0</span>)</button>
     </div>`;
   document.body.appendChild(ov);
-  const video=ov.querySelector("#camVideo"); video.srcObject=stream; try{ video.play(); }catch(e){}
-  const cerrar=()=>{ stream.getTracks().forEach(t=>t.stop()); ov.remove(); };
+  const video=ov.querySelector("#camVideo");
+  const mostrar=()=>{
+    video.srcObject=stream; try{ video.play(); }catch(e){}
+    let txt=""; try{ const t=stream.getVideoTracks()[0], st=(t.getSettings&&t.getSettings())||{}; txt=(modo==="environment"?"Trasera":"Frontal")+(st.facingMode?" · "+st.facingMode:"")+(t.label?" · "+t.label:""); }catch(e){}
+    ov.querySelector("#camInfo").textContent=txt;
+  };
+  mostrar();
+  const cerrar=()=>{ try{ stream.getTracks().forEach(t=>t.stop()); }catch(e){} ov.remove(); };
+  ov.querySelector("#camFlip").onclick=async()=>{
+    const otro=modo==="environment"?"user":"environment";
+    try{ stream.getTracks().forEach(t=>t.stop()); }catch(e){}
+    let s2=await abrir(otro);
+    // si el modo pedido no existe, probamos por lista de cámaras
+    if(!s2){ try{
+      const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="videoinput");
+      if(cams.length>1){ const idx=Math.max(0,cams.findIndex(c=>c.label&&stream.getVideoTracks()[0]&&c.label===stream.getVideoTracks()[0].label)); const sig=cams[(idx+1)%cams.length]; s2=await intentar({video:{deviceId:{exact:sig.deviceId}},audio:false}); }
+    }catch(e){} }
+    if(s2){ stream=s2; modo=otro; } else { stream=await abrir(modo)||stream; showToast("No se pudo cambiar de cámara"); }
+    mostrar();
+  };
   ov.querySelector("#camCancel").onclick=cerrar;
   ov.querySelector("#camShot").onclick=()=>{
     const w=video.videoWidth, h=video.videoHeight; if(!w||!h) return;
