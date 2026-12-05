@@ -14,6 +14,7 @@
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-messaging-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
     window.OneSignalDeferred = window.OneSignalDeferred || [];
@@ -938,6 +939,7 @@ function forzarActualizacionApp(){
 
 // Firebase
 function initStorage(){
+  setTimeout(()=>cargarUbicaciones(false),1500);
   if(window._firebaseReady && window._db){
     state.useFirebase=true;
     try{ window._db.ref("bsaleVinculos").on("value",snap=>{
@@ -1370,6 +1372,21 @@ function render(){
   if(cambioVista){ window.scrollTo(0,y); requestAnimationFrame(()=>window.scrollTo(0,y)); }
 }
 
+// Texto de búsqueda de cada despacho (incluye códigos y nombres de productos). Se calcula una vez por despacho.
+const _pajar=new WeakMap();
+function pajarDe(d){
+  let t=_pajar.get(d);
+  if(t===undefined){
+    t=[d.nombre,d.rut,d.nDoc,d.tracking,d.agencia,d.agenciaCustom,d.direccionDestino,d.empresaNacional,d.empresaNacionalCustom,d.notas,getAgencyLabel(d),
+       ...(Array.isArray(d.productos)?d.productos.map(p=>p&&`${p.codigo||""} ${p.descripcion||""}`):[])].map(normalizeText).join(" ");
+    _pajar.set(d,t);
+  }
+  return t;
+}
+function productosCoincidentes(d,qNorm){
+  if(!qNorm) return [];
+  return productosResumen(d).filter(x=>normalizeText(`${x.cod} ${x.desc}`).includes(qNorm));
+}
 function construirCardsLista(hoy){
   const filtrados=(()=>{
     let arr=state.filtro==="todos"?[...state.despachos]:state.despachos.filter(d=>d.estado===state.filtro);
@@ -1385,9 +1402,7 @@ function construirCardsLista(hoy){
     if(state.filtroExtra==="importacion") arr=arr.filter(d=>d.tipoCompra==="importacion");
     if(state.busqueda.trim()){
       const q=normalizeText(state.busqueda);
-      arr=arr.filter(d=>[
-        d.nombre,d.rut,d.nDoc,d.tracking,d.agencia,d.agenciaCustom,d.direccionDestino,d.empresaNacional,d.empresaNacionalCustom,d.notas,getAgencyLabel(d)
-      ].map(normalizeText).join(" ").includes(q));
+      arr=arr.filter(d=>pajarDe(d).includes(q));
     }
     return arr;
   })();
@@ -1396,6 +1411,7 @@ function construirCardsLista(hoy){
   const kFiltros=JSON.stringify([state.filtro,state.filtroDia,state.filtroFecha,state.filtroAgencia,state.filtroExtra,state.busqueda]);
   if(state._kFiltros!==kFiltros){ state._kFiltros=kFiltros; state.limiteLista=30; }
   const limite=state.limiteLista||30;
+  const qBusq=state.busqueda&&state.busqueda.trim()?normalizeText(state.busqueda):"";
   const restantes=Math.max(0,filtrados.length-limite);
   const cards=filtrados.length===0 ? `<div class="empty">${state.despachos.length===0?"No hay despachos. Agrega el primero.":"Sin resultados."}</div>` : filtrados.slice(0,limite).map(d=>{
     const agenciaLabel=getAgencyLabel(d), empresaLabel=getEmpresaLabel(d), destinoLabel=d.destino==="provincia"?"Región":d.destino==="oficina"?"Oficina":"Bodega";
@@ -1411,6 +1427,7 @@ function construirCardsLista(hoy){
               ${d.nDoc?`<span class="meta-pill">📄 ${d.nDoc}</span>`:""}
               ${d.tracking?`<span class="meta-pill">🔎 ${d.tracking}</span>`:""}
             </div>
+            ${(()=>{ const m=productosCoincidentes(d,qBusq); if(!m.length) return ""; return `<div style="margin-top:7px;display:flex;flex-wrap:wrap;gap:5px">${m.slice(0,3).map(x=>`<span style="font-size:11px;font-weight:800;color:#f59e0b;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.3);border-radius:8px;padding:2px 8px">×${x.qty} ${escapeHtml(x.cod||"")}${x.pesado?" ⚖️":""} <span style="font-weight:600;color:#bbb">${escapeHtml(x.desc.slice(0,28))}</span></span>`).join("")}</div>`; })()}
           </div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px">
             ${badgeDespacho(d)}
@@ -1934,6 +1951,57 @@ function productosRevisionHtml(d){
   return `<div style="margin-top:6px;padding-top:6px;border-top:1px dashed rgba(255,255,255,.08);display:grid;gap:3px">${vis}${mas}</div>`;
 }
 // ===== Entrega en bodega (para quien atiende en bodega) =====
+// ===== Ubicación en bodega (datos del Localizador de Productos, solo lectura) =====
+const LOC_CONFIG={ apiKey:"AIzaSyAw5ZV9I8CbXD10XnQOiqxBA9hmdL2ktwI", authDomain:"localizador-colderman.firebaseapp.com", projectId:"localizador-colderman", storageBucket:"localizador-colderman.firebasestorage.app", messagingSenderId:"538350118436", appId:"1:538350118436:web:23333dd6edccdd913b1ab1" };
+const LOC_BODEGAS={COMP:"Compresores",EVAP:"Evaporadores",COND:"Condensadores",HERR:"Herramientas"};
+const LOC_FAMILIA={CMP:"COMP",EVP:"EVAP",CND:"COND",ELE:"COND"};
+["VAL","FLT","TER","BOT","SW","PRE","SIL","HER","BOB","VCN","CLT","BLO","ACT","TAP","ACO","FTG"].forEach(f=>{ LOC_FAMILIA[f]="HERR"; });
+const LOC_SECTOR={HP:"H Pared",C4:"Pared 4",C6:"Pared 6",C7:"Pared 7",C17:"Pared 17",SUELTA:"Caja suelta",PA:"Pared A",PB:"Pared B",PC:"Pared C",ZA:"Zona A",ZB:"Zona B",ZC:"Zona C"};
+function locSectorLabel(sec){ if(LOC_SECTOR[sec]) return LOC_SECTOR[sec]; if(/^[A-H]$/.test(sec)) return "Sector "+sec; const m=sec.match(/^C(\d+)$/); return m?"Caja "+m[1]:sec; }
+function locNormalizar(cod){ let v=String(cod||"").trim().toUpperCase(); const m=v.match(/^([A-Z]+)-0*(\d+)$/); if(m) v=m[1]+"-"+m[2].padStart(4,"0"); return v; }
+let _ubicCargando=false;
+async function cargarUbicaciones(forzar){
+  if(_ubicCargando) return;
+  try{
+    if(!forzar){ const c=JSON.parse(localStorage.getItem("ubicCache")||"null"); if(c&&c.data){ state.ubic=c.data; state.stock=c.stock||{}; state.stockFecha=c.stockFecha||""; state.ubicT=c.t; if(Date.now()-c.t<30*60000) return; } }
+  }catch(e){}
+  _ubicCargando=true;
+  try{
+    let app=null; try{ app=firebase.app("localizador"); }catch(e){ app=firebase.initializeApp(LOC_CONFIG,"localizador"); }
+    const fs=app.firestore();
+    const snap=await fs.collection("ubicaciones").get();
+    const data={}; snap.forEach(d=>{ const sec=((d.data()||{}).sectors||[]).filter(Boolean); if(sec.length) data[d.id]=sec; });
+    let stock={}, stockFecha="";
+    try{
+      const sd=await fs.collection("localizador").doc("compresores-stock").get();
+      if(sd.exists){ const j=JSON.parse(sd.data().value); stockFecha=j.date||""; Object.entries(j.values||{}).forEach(([k,v])=>{ stock[locNormalizar(String(k).replace(/\s+/g,""))]=Number(v); }); }
+    }catch(e){ console.warn("stock:",e); }
+    state.ubic=data; state.stock=stock; state.stockFecha=stockFecha; state.ubicT=Date.now();
+    try{ localStorage.setItem("ubicCache",JSON.stringify({t:state.ubicT,data,stock,stockFecha})); }catch(e){}
+    if(state.view==="revision") render();
+  }catch(e){ console.warn("ubicaciones:",e); }
+  _ubicCargando=false;
+}
+function ubicacionDe(cod){
+  const u=state.ubic; if(!u) return null;
+  const n=locNormalizar(cod); const sec=u[n]||u[String(cod||"").toUpperCase()];
+  if(!sec||!sec.length) return null;
+  if(sec.every(x=>/^[A-H]$/.test(x))) return "Sector "+sec.slice().sort().join(" y ");
+  return sec.map(locSectorLabel).join(" y ");
+}
+function stockDe(cod){
+  const st=state.stock; if(!st) return null;
+  const v=st[locNormalizar(cod)];
+  return (v===undefined||isNaN(v))?null:v;
+}
+function ubicLineaHtml(cod){
+  if(!state.ubic) return "";
+  const t=ubicacionDe(cod), sk=stockDe(cod);
+  const col=sk===null?"#6b7280":sk<=0?"#f87171":sk<=2?"#fbbf24":"#6ee7b7";
+  return `<div style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;font-weight:800;margin:0 0 4px 2px">
+    ${t?`<span style="color:#5eead4">📍 ${escapeHtml(t)}</span>`:`<span style="color:#6b7280;font-weight:600">📍 sin ubicación registrada</span>`}
+    ${sk!==null?`<span style="color:${col}">📦 Stock: ${sk}</span>`:""}</div>`;
+}
 function despachosBodega(){ return state.despachos.filter(d=>d.destino==="bodega" && d.estado!=="entregado"); }
 function revTabsHtml(){
   const nb=despachosBodega().filter(d=>d.estado==="empacado").length, nd=despachosParaRevision().length;
@@ -1954,7 +2022,7 @@ function bodegaCardHtml(d,listo){
       ${r?`<span class="badge" style="flex:none;color:${r.color};border-color:${r.color};background:${r.bg};font-weight:900">${r.txt}</span>`:""}
     </div>
     ${ver.length?`<div style="margin-top:8px;padding:6px 8px;background:rgba(255,255,255,.035);border-radius:10px;border-left:3px solid ${pr.some(x=>x.pesado)?"#f59e0b":"rgba(255,255,255,.15)"}">
-      ${ver.map(x=>`<div style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.8;min-width:0"><span style="flex:none;font-weight:800;color:#e5e7eb;background:rgba(255,255,255,.08);border-radius:6px;padding:0 6px">×${x.qty}</span><span style="flex:none;font-weight:800;color:#f59e0b">${escapeHtml(x.cod||"s/c")}</span>${x.pesado?`<span style="flex:none;font-size:10px;font-weight:800;color:#fff;background:#b45309;border-radius:6px;padding:0 5px">⚖️ pesado</span>`:""}<span style="flex:1 1 auto;min-width:0;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(x.desc)}</span></div>`).join("")}
+      ${ver.map(x=>`<div style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.8;min-width:0"><span style="flex:none;font-weight:800;color:#e5e7eb;background:rgba(255,255,255,.08);border-radius:6px;padding:0 6px">×${x.qty}</span><span style="flex:none;font-weight:800;color:#f59e0b">${escapeHtml(x.cod||"s/c")}</span>${x.pesado?`<span style="flex:none;font-size:10px;font-weight:800;color:#fff;background:#b45309;border-radius:6px;padding:0 5px">⚖️ pesado</span>`:""}<span style="flex:1 1 auto;min-width:0;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(x.desc)}</span></div>${x.cod?ubicLineaHtml(x.cod):""}`).join("")}
       ${extra>0?`<div style="font-size:11px;color:#888">+${extra} producto${extra>1?"s":""} más</div>`:""}</div>`:`<div style="font-size:12px;color:#777;margin-top:8px">Sin productos registrados</div>`}
     <div style="display:flex;gap:8px;margin-top:10px">
       ${listo?`<button type="button" class="btn-primary" data-bod-entregar="${d.id}" style="flex:1;padding:11px 10px;font-size:13px;background:#10b981">✅ Entregado al cliente</button>`:`<div style="flex:1;font-size:12px;color:#9ca3af;align-self:center">⏳ Aún no empacado</div>`}
@@ -1973,7 +2041,7 @@ function renderBodega(){
       ${revTabsHtml()}
       <div class="card" style="padding:14px 16px;margin-bottom:14px">
         <div style="font-size:22px;font-weight:900;color:${listos.length?"#10b981":"#9ca3af"}">${listos.length} listo${listos.length===1?"":"s"} para entregar</div>
-        <div style="font-size:12px;color:#999;margin-top:4px">Pedidos empacados que el cliente retira en bodega. Al entregarlo, toca <b>✅ Entregado al cliente</b>.</div>
+        <div style="font-size:12px;color:#999;margin-top:4px">Pedidos empacados que el cliente retira en bodega. Al entregarlo, toca <b>✅ Entregado al cliente</b>.${state.stockFecha?` <span style="color:#6b7280">Stock según Bsale al ${escapeHtml(state.stockFecha)}.</span>`:""}</div>
         <input id="bodBuscar" type="search" placeholder="🔍 Buscar cliente, RUT o código…" autocomplete="off" style="width:100%;margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--line2,#333);background:rgba(255,255,255,.04);color:#fff;font-size:14px">
       </div>
       ${listos.length?listos.map(d=>bodegaCardHtml(d,true)).join(""):`<div style="text-align:center;color:#9ca3af;padding:22px">No hay pedidos listos para entregar en bodega</div>`}
@@ -2029,7 +2097,7 @@ function renderRevision(){
 }
 function bindRevision(){
   document.getElementById("btnBack").onclick=volverUnPaso;
-  document.querySelectorAll("[data-rev-tab]").forEach(b=>{ b.onclick=()=>{ window.scrollTo(0,0); setState({revTab:b.dataset.revTab}); }; });
+  document.querySelectorAll("[data-rev-tab]").forEach(b=>{ b.onclick=()=>{ window.scrollTo(0,0); setState({revTab:b.dataset.revTab}); if(b.dataset.revTab==="bodega" && (!state.ubicT||Date.now()-state.ubicT>10*60000)) cargarUbicaciones(true); }; });
   const bSol=document.getElementById("btnRevSoloPend"); if(bSol) bSol.onclick=()=>setState({revSoloPend:!state.revSoloPend});
   const bb=document.getElementById("bodBuscar");
   if(bb) bb.oninput=()=>{ const q=normalizeText(bb.value); document.querySelectorAll(".bod-card").forEach(c=>{ c.style.display=(!q||c.dataset.q.includes(q))?"":"none"; }); };
@@ -2111,7 +2179,7 @@ function renderLista(){
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
           <div style="position:relative;flex:1;min-width:240px">
             <span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#555;font-size:16px">🔍</span>
-            <input id="searchInput" value="${state.busqueda||""}" placeholder="Buscar cliente, tracking o número de documento..." style="width:100%;background:#111214;border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:13px 12px 13px 38px;color:#fff;font-size:14px;outline:none" />
+            <input id="searchInput" value="${state.busqueda||""}" placeholder="Buscar cliente, producto (código), tracking o N° de documento..." style="width:100%;background:#111214;border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:13px 12px 13px 38px;color:#fff;font-size:14px;outline:none" />
           </div>
           <button class="chip ${state.filtroDia==="hoy"?"active":""}" id="btnHoy">📅 Hoy</button>
           <input type="date" id="filtroCalendario" min="2026-01-01" value="${state.filtroFecha||""}" style="color-scheme:dark;accent-color:#e07b00;background:#111214;border:1px solid ${state.filtroFecha?"#e07b00":"rgba(255,255,255,.08)"};border-radius:14px;padding:12px 12px;color:${state.filtroFecha?"#e07b00":"#888"};font-size:14px;outline:none;cursor:pointer" />
@@ -2249,6 +2317,7 @@ function renderNuevo(){
         <div id="bsaleResultados"></div>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="field"><label>RUT</label><input id="fRut" value="${escapeHtml(f.rut)}" placeholder="Ej: 12.345.678-9" autocomplete="off" /><div id="rutAviso" style="font-size:12px;color:#ef4444;font-weight:800;margin-top:4px">${f.rut&&!validarRut(f.rut)?"⚠️ El dígito verificador no calza: revisa el RUT":""}</div></div><div class="field"><label>N° Cotización / Factura / Boleta</label><input id="fNDoc" value="${escapeHtml(f.nDoc)}" placeholder="Ej: 5065" autocomplete="off" /></div></div>
+      <div id="sugCliente">${sugClienteHtml(f)}</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="field"><label>Cantidad de bultos</label><input id="fBultos" type="number" min="1" value="${escapeHtml(f.bultos)}" placeholder="Ej: 3" /></div><div class="field"><label>Tracking</label><input id="fTracking" value="${escapeHtml(f.tracking)}" placeholder="Opcional / si ya lo tienes" /></div></div>
       ${f.docUrl?`<a href="${escapeHtml(f.docUrl)}" target="_blank" rel="noopener" class="btn-secondary" style="display:block;text-align:center;text-decoration:none;padding:12px;margin:2px 0 12px;border-radius:14px;font-weight:800">📄 Ver factura en Bsale</a>`:""}
       <div class="section-sep">⚠️ Productos (verifica el código con cuidado)</div>
@@ -2376,6 +2445,52 @@ function aplicarClienteBsale(c){
   if(tel){ state.form.telefono=tel; const el=document.getElementById("fTelefono"); if(el) el.value=tel; }
 }
 
+// Sugerencia de destino según compras anteriores del mismo RUT
+function sugerenciasCliente(f){
+  if(!f||f.id) return [];
+  const r=rutLimpio(f.rut); if(r.length<7) return [];
+  const vistos=new Set(), out=[];
+  state.despachos.filter(d=>rutLimpio(d.rut)===r && d.destino && (d.destino!=="provincia"||d.agencia)).sort((a,b)=>(b.ts||0)-(a.ts||0)).forEach(d=>{
+    const k=[d.destino,d.agencia,d.agenciaCustom,d.direccionDestino].join("|").toLowerCase();
+    if(vistos.has(k)||out.length>=3) return; vistos.add(k); out.push(d);
+  });
+  return out;
+}
+function sugClienteHtml(f){
+  const st=f&&f._sugEstado||"";
+  const s=sugerenciasCliente(f); window._sugCli=s;
+  if(!s.length||st==="cerrado") return "";
+  const etiqueta=d=>`${escapeHtml(getAgencyLabel(d)||"")}${d.direccionDestino?" · "+escapeHtml(String(d.direccionDestino).slice(0,70)):""}${d.region?" · "+escapeHtml(d.region):""}`;
+  if(st==="ok") return `<div style="font-size:12px;color:#6ee7b7;margin:0 0 10px">✓ Se usó el destino del pedido anterior de este cliente (puedes cambiarlo más abajo)</div>`;
+  if(st==="no"){
+    const otros=s.slice(1); if(!otros.length) return "";
+    return `<div style="background:rgba(96,165,250,.08);border:1px solid rgba(96,165,250,.3);border-radius:14px;padding:12px;margin-bottom:12px">
+      <div style="font-size:13px;font-weight:800;color:#93c5fd;margin-bottom:6px">¿Fue a alguno de sus otros destinos?</div>
+      ${otros.map((d,i)=>`<button type="button" class="chip" data-sug-cli="${i+1}" style="display:block;width:100%;text-align:left;margin:4px 0;padding:10px 12px;white-space:normal;line-height:1.35">${etiqueta(d)}<span style="color:#9ca3af"> (${escapeHtml(d.fecha||"")})</span></button>`).join("")}
+      <button type="button" class="chip" data-sug-cerrar="1" style="margin-top:6px">Ninguno, lo lleno yo</button></div>`;
+  }
+  const d=s[0];
+  return `<div style="background:rgba(245,158,11,.10);border:1.5px solid #f59e0b;border-radius:14px;padding:14px;margin-bottom:14px">
+    <div style="font-size:15px;font-weight:900;color:#fbbf24;margin-bottom:4px">🔔 Cliente antiguo</div>
+    <div style="font-size:13px;color:#e5e7eb;line-height:1.45">Su último envío fue por <b>${etiqueta(d)}</b> <span style="color:#9ca3af">(${escapeHtml(d.fecha||"")})</span></div>
+    <div style="font-size:14px;font-weight:800;color:#fff;margin:8px 0">¿Va al mismo destino?</div>
+    <div style="display:flex;gap:8px">
+      <button type="button" class="btn-primary" data-sug-si="1" style="flex:1;padding:12px;font-size:14px">✅ Sí, mismo destino</button>
+      <button type="button" class="btn-secondary" data-sug-no="1" style="flex:1;padding:12px;font-size:14px">✖ No, es otro</button>
+    </div></div>`;
+}
+function bindSugCliente(){
+  const refrescar=()=>{ const sc=document.getElementById("sugCliente"); if(sc){ sc.innerHTML=sugClienteHtml(state.form); bindSugCliente(); } };
+  const aplicar=d=>{
+    Object.assign(state.form,{destino:d.destino,agencia:d.agencia||"",agenciaCustom:d.agenciaCustom||"",direccionDestino:d.direccionDestino||"",region:d.region||"",_sugEstado:"ok"});
+    if(!state.form.telefono&&d.telefono) state.form.telefono=d.telefono;
+    render(); setTimeout(bindNuevo,0); showToast("✓ Destino del pedido anterior aplicado");
+  };
+  document.querySelectorAll("[data-sug-si]").forEach(b=>{ b.onclick=()=>aplicar((window._sugCli||[])[0]); });
+  document.querySelectorAll("[data-sug-cli]").forEach(b=>{ b.onclick=()=>aplicar((window._sugCli||[])[+b.dataset.sugCli]); });
+  document.querySelectorAll("[data-sug-no]").forEach(b=>{ b.onclick=()=>{ state.form._sugEstado=(window._sugCli||[]).length>1?"no":"cerrado"; refrescar(); }; });
+  document.querySelectorAll("[data-sug-cerrar]").forEach(b=>{ b.onclick=()=>{ state.form._sugEstado="cerrado"; refrescar(); }; });
+}
 function bindNuevo(){
   const re=()=>{ render(); setTimeout(bindNuevo,0); };
   document.getElementById("btnBack").onclick=volverUnPaso;
@@ -2392,7 +2507,8 @@ function bindNuevo(){
   document.addEventListener("paste",onPasteNuevo); window._pasteNuevoCleanup=()=>document.removeEventListener("paste",onPasteNuevo);
   document.getElementById("fNombre").oninput=e=>{state.form.nombre=e.target.value;};
   const btnBuscarBsale=document.getElementById("btnBuscarBsale"); if(btnBuscarBsale) btnBuscarBsale.onclick=()=>buscarClienteBsale(false);
-  document.getElementById("fRut").oninput=e=>{state.form.rut=e.target.value; const av=document.getElementById("rutAviso"); if(av) av.textContent=(e.target.value&&!validarRut(e.target.value))?"⚠️ El dígito verificador no calza: revisa el RUT":"";};
+  bindSugCliente();
+  document.getElementById("fRut").oninput=e=>{state.form.rut=e.target.value; const sc=document.getElementById("sugCliente"); if(sc){ sc.innerHTML=sugClienteHtml(state.form); bindSugCliente(); } const av=document.getElementById("rutAviso"); if(av) av.textContent=(e.target.value&&!validarRut(e.target.value))?"⚠️ El dígito verificador no calza: revisa el RUT":"";};
   document.getElementById("fNDoc").oninput=e=>{state.form.nDoc=e.target.value;};
   const fTel=document.getElementById("fTelefono"); if(fTel) fTel.oninput=e=>{state.form.telefono=e.target.value;};
   document.getElementById("fBultos").oninput=e=>{state.form.bultos=e.target.value;};
