@@ -2187,14 +2187,14 @@ function etqHtml(v,logo){
     <div class="etq-row" style="height:34mm">
       <div class="etq-cell" style="width:81.6mm">
         <div style="font-size:2.7mm;font-weight:700;letter-spacing:.2mm">DESTINATARIO:</div>
-        <div class="etq-nombre" style="font-size:6mm;font-weight:800;line-height:1.08;margin-top:.4mm;max-height:13.5mm;overflow:hidden">${e(v.nombre)}</div>
-        <div style="display:flex;align-items:baseline;gap:1.5mm;margin-top:1mm"><span style="font-size:4.6mm;font-weight:800">RUT:</span></div>
-        <div class="etq-rut" style="display:inline-block;font-size:9.5mm;font-weight:800;line-height:1;white-space:nowrap;margin-top:.3mm">${e(v.rut)}</div>
+        <div class="etq-nombre" style="font-size:7.6mm;font-weight:800;line-height:1.06;margin-top:.4mm;max-height:17.5mm;overflow:hidden">${e(v.nombre)}</div>
+        <div style="display:flex;align-items:baseline;gap:1.5mm;margin-top:.6mm"><span style="font-size:4mm;font-weight:800">RUT:</span></div>
+        <div class="etq-rut" style="display:inline-block;font-size:7mm;font-weight:800;line-height:1;white-space:nowrap;margin-top:.3mm">${e(v.rut)}</div>
       </div>
       <div class="etq-cell" style="flex:1">
         <div style="font-size:5.4mm;letter-spacing:.2mm">TELEFONO:</div>
         <div class="etq-fono" style="display:inline-block;font-size:6mm;font-weight:800;white-space:nowrap;margin-top:.5mm">${e(v.telefono)}</div>
-        <div class="etq-transp" style="font-size:8.2mm;font-weight:800;line-height:1.02;margin-top:2.2mm;max-height:15mm;overflow:hidden"><span style="display:block">TRANSPORTE</span><span class="etq-agencia" style="display:inline-block;white-space:nowrap;transform-origin:left">${e(v.transporte)}</span></div>
+        <div class="etq-transp" style="font-size:6.2mm;font-weight:800;line-height:1.12;margin-top:1.6mm"><span class="etq-tlabel" style="display:inline-block;white-space:nowrap;transform-origin:left">TRANSPORTE</span><br><span class="etq-agencia" style="display:inline-block;white-space:nowrap;transform-origin:left">${e(v.transporte)}</span></div>
       </div>
     </div>
     <div class="etq-row" style="height:13.3mm"><div class="etq-cell" style="flex:1;padding:0 1.2mm;display:flex;align-items:center"><span class="etq-destino" style="display:inline-block;white-space:nowrap;font-size:9.6mm;font-weight:800;transform-origin:left">DESTINO: ${e(v.destino)}</span></div></div>
@@ -2212,6 +2212,7 @@ function etqAjustar(root){
     const nom=et.querySelector(".etq-nombre"); if(nom){ base(nom); fit(nom,10); }
     const rut=et.querySelector(".etq-rut"); if(rut){ base(rut); const mx=rut.parentElement.clientWidth-8; let fs=parseFloat(getComputedStyle(rut).fontSize),g=0; while(rut.scrollWidth>mx&&fs>12&&g++<60){ fs-=.5; rut.style.fontSize=fs+"px"; } }
     const fono=et.querySelector(".etq-fono"); if(fono){ base(fono); let fs=parseFloat(getComputedStyle(fono).fontSize),g=0; const mx=fono.parentElement.clientWidth-8; while(fono.scrollWidth>mx&&fs>10&&g++<40){ fs-=.5; fono.style.fontSize=fs+"px"; } }
+    const tl=et.querySelector(".etq-tlabel"); if(tl) cond(tl,tl.closest(".etq-cell").clientWidth-10,.5);
     const ag=et.querySelector(".etq-agencia"); if(ag) cond(ag,ag.closest(".etq-cell").clientWidth-10,.5);
     const de=et.querySelector(".etq-destino"); if(de){ base(de); const mx=de.parentElement.clientWidth-8; let fs=parseFloat(getComputedStyle(de).fontSize),g=0; // primero condensa hasta 62%; si aún no cabe, baja el tamaño
       while(de.offsetWidth*0.62>mx&&fs>12&&g++<60){ fs-=.5; de.style.fontSize=fs+"px"; } cond(de,mx,.62); }
