@@ -2187,7 +2187,7 @@ function etqHtml(v,logo){
     <div class="etq-row" style="height:34mm">
       <div class="etq-cell" style="width:81.6mm">
         <div style="font-size:2.7mm;font-weight:700;letter-spacing:.2mm">DESTINATARIO:</div>
-        <div class="etq-nombre" style="font-size:7.6mm;font-weight:800;line-height:1.06;margin-top:.4mm;max-height:17.5mm;overflow:hidden">${e(v.nombre)}</div>
+        <div class="etq-nombre" style="font-size:7.6mm;font-weight:800;line-height:1.06;margin-top:.4mm;word-break:break-word">${e(v.nombre)}</div>
         <div style="display:flex;align-items:baseline;gap:1.5mm;margin-top:.6mm"><span style="font-size:4mm;font-weight:800">RUT:</span></div>
         <div class="etq-rut" style="display:inline-block;font-size:7mm;font-weight:800;line-height:1;white-space:nowrap;margin-top:.3mm">${e(v.rut)}</div>
       </div>
@@ -2209,7 +2209,10 @@ function etqAjustar(root){
   const fit=(el,min)=>{ if(!el) return; let fs=parseFloat(getComputedStyle(el).fontSize); let g=0; while((el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1)&&fs>min&&g++<60){ fs-=0.5; el.style.fontSize=fs+"px"; } };
   const cond=(el,anchoMax,minSx)=>{ if(!el) return; el.style.transform=""; const w=el.offsetWidth; if(w>anchoMax){ const sx=Math.max(minSx,anchoMax/w); el.style.transform=`scaleX(${sx})`; } };
   root.querySelectorAll(".etq").forEach(et=>{
-    const nom=et.querySelector(".etq-nombre"); if(nom){ base(nom); fit(nom,10); }
+    const nom=et.querySelector(".etq-nombre"); if(nom){ base(nom);
+      const sc=(root.offsetWidth?root.getBoundingClientRect().width/root.offsetWidth:1)||1, maxH=17.5*96/25.4;
+      let fs=parseFloat(getComputedStyle(nom).fontSize),g=0;
+      while(nom.getBoundingClientRect().height/sc>maxH+.5&&fs>10&&g++<80){ fs-=.5; nom.style.fontSize=fs+"px"; } }
     const rut=et.querySelector(".etq-rut"); if(rut){ base(rut); const mx=rut.parentElement.clientWidth-8; let fs=parseFloat(getComputedStyle(rut).fontSize),g=0; while(rut.scrollWidth>mx&&fs>12&&g++<60){ fs-=.5; rut.style.fontSize=fs+"px"; } }
     const fono=et.querySelector(".etq-fono"); if(fono){ base(fono); let fs=parseFloat(getComputedStyle(fono).fontSize),g=0; const mx=fono.parentElement.clientWidth-8; while(fono.scrollWidth>mx&&fs>10&&g++<40){ fs-=.5; fono.style.fontSize=fs+"px"; } }
     const tl=et.querySelector(".etq-tlabel"); if(tl) cond(tl,tl.closest(".etq-cell").clientWidth-10,.5);
