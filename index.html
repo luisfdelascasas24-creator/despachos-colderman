@@ -1914,7 +1914,7 @@ async function abrirCamaraTrasera(alTerminar){
 function irARevision(){
   if(state.view==="lista") state.listScroll=window.scrollY;
   _profundidad+=1; history.pushState({vista:"revision",prof:_profundidad},"");
-  setState({view:"revision"});
+  setState({view:"revision",revTab:"despacho",revSoloPend:false});
 }
 function dbRevisado(id,valor){
   const d=state.despachos.find(x=>x.id===id); if(!d) return;
@@ -2134,7 +2134,7 @@ function etqCss(){
   if(document.getElementById("etqCss")) return;
   const st=document.createElement("style"); st.id="etqCss";
   st.textContent=`
-  .etq{width:152.8mm;height:102mm;background:#fff;color:#000;position:relative;font-family:Arial,Helvetica,sans-serif;overflow:hidden;box-sizing:border-box;page-break-after:always;break-after:page}
+  .etq{width:152mm;height:102mm;background:#fff;color:#000;position:relative;font-family:Arial,Helvetica,sans-serif;overflow:hidden;box-sizing:border-box;page-break-after:always;break-after:page}
   .etq:last-child{page-break-after:auto;break-after:auto}
   .etq-frame{position:absolute;left:6mm;right:5.5mm;top:1.3mm;bottom:1.3mm;border:.45mm solid #000;display:flex;flex-direction:column;box-sizing:border-box}
   .etq-row{display:flex;border-bottom:.45mm solid #000;box-sizing:border-box;min-height:0}
@@ -2144,12 +2144,12 @@ function etqCss(){
   .etq b{font-weight:800}
   .etq-ico{width:17.5mm;height:17.5mm;display:block;object-fit:contain}
   @media print{
-    @page{size:152.8mm 102mm;margin:0}
+    @page{size:152mm 102mm;margin:0}
     html,body{background:#fff!important;margin:0!important;padding:0!important}
     body.etq-print>*:not(#etqOverlay){display:none!important}
     body.etq-print #etqOverlay{position:static!important;background:#fff!important;display:block!important;padding:0!important;overflow:visible!important}
     body.etq-print #etqOverlay .etq-ui{display:none!important}
-    body.etq-print #etqOverlay .etq-wrap{zoom:1!important;transform:none!important;margin:0!important;box-shadow:none!important;width:152.8mm!important}
+    body.etq-print #etqOverlay .etq-wrap{zoom:1!important;transform:none!important;margin:0!important;box-shadow:none!important;width:152mm!important}
     body.etq-print #etqOverlay>div{max-width:none!important;margin:0!important}
     body.etq-print #etqBox{width:auto!important;height:auto!important;overflow:visible!important;border-radius:0!important}
   }`;
@@ -2254,10 +2254,10 @@ function abrirEtiqueta(d){
       <div style="font-size:11px;color:#6b7280;margin-top:10px;line-height:1.5">Los datos de Colderman (remitente), el QR y los íconos son fijos. Si cambian, avísame.</div>
     </div>`;
   const box=ov.querySelector("#etqBox");
-  const w=document.createElement("div"); w.className="etq-wrap"; w.style.cssText="width:152.8mm;transform-origin:top left"; box.appendChild(w);
+  const w=document.createElement("div"); w.className="etq-wrap"; w.style.cssText="width:152mm;transform-origin:top left"; box.appendChild(w);
   function escalar(){
     const disp=Math.min(box.parentElement.clientWidth,700);
-    const nat=152.8*96/25.4;               // ancho natural de la etiqueta en px
+    const nat=152*96/25.4;               // ancho natural de la etiqueta en px
     const z=disp/nat; box.style.width=disp+"px"; box.style.height=(102*96/25.4*z)+"px";
     w.style.zoom=""; w.style.transform=`scale(${z})`;
     etqAjustar(w);
