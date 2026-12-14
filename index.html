@@ -2159,12 +2159,16 @@ function etqCss(){
   .etq b{font-weight:800}
   .etq-ico{width:17.5mm;height:17.5mm;display:block;object-fit:contain}
   @media print{
-    @page{size:152mm 102mm;margin:0}
+    @page{size:102mm 152mm;margin:0}
     html,body{background:#fff!important;margin:0!important;padding:0!important}
     body.etq-print>*:not(#etqOverlay){display:none!important}
     body.etq-print #etqOverlay{position:static!important;background:#fff!important;display:block!important;padding:0!important;overflow:visible!important}
     body.etq-print #etqOverlay .etq-ui{display:none!important}
-    body.etq-print #etqOverlay .etq-wrap{zoom:1!important;transform:none!important;margin:0!important;box-shadow:none!important;width:152mm!important}
+    body.etq-print #etqOverlay .etq-wrap{zoom:1!important;transform:none!important;margin:0!important;box-shadow:none!important;width:102mm!important}
+    body.etq-print .etq-page{width:102mm;height:152mm;position:relative;overflow:hidden;page-break-after:always;break-after:page}
+    body.etq-print .etq-page:last-child{page-break-after:auto;break-after:auto}
+    body.etq-print .etq-page .etq{position:absolute;left:0;top:0;transform:translateX(102mm) rotate(90deg);transform-origin:0 0;page-break-after:auto;break-after:auto}
+    body.etq-print.etq-giro .etq-page .etq{transform:translateY(152mm) rotate(-90deg)}
     body.etq-print #etqOverlay>div{max-width:none!important;margin:0!important}
     body.etq-print #etqBox{width:auto!important;height:auto!important;overflow:visible!important;border-radius:0!important}
   }`;
@@ -2236,6 +2240,7 @@ function etqAjustar(root){
       while(de.offsetWidth*0.62>mx&&fs>12&&g++<60){ fs-=.5; de.style.fontSize=fs+"px"; } cond(de,mx,.62); }
   });
 }
+function etqGiro(){ try{ return localStorage.getItem("etqGiro")==="1"; }catch(e){ return false; } }
 function etqLogoActual(){ try{ return localStorage.getItem("etqLogo")||ETQ_LOGO_DEFAULT; }catch(e){ return ETQ_LOGO_DEFAULT; } }
 function abrirEtiqueta(d){
   etqCss();
@@ -2269,7 +2274,7 @@ function abrirEtiqueta(d){
     <div class="etq-ui" style="max-width:700px;margin:0 auto">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px"><div style="grid-column:1/3">${campo("nombre","DESTINATARIO")}</div><div>${campo("rut","RUT")}</div><div>${campo("telefono","TELÉFONO")}</div><div>${campo("transporte","TRANSPORTE")}</div><div>${campo("bultos","BULTOS (opcional)")}</div><div>${campo("copias","COPIAS")}</div><div id="etqHint" style="grid-column:1/3;font-size:11px;color:#8a8f98;margin-top:6px;line-height:1.4"></div><div style="grid-column:1/3">${campo("destino","DESTINO (después de “DESTINO:”)")}</div></div>
       <div style="display:flex;gap:10px;margin:14px 0 8px"><button type="button" class="btn-primary" id="etqImprimir" style="flex:1;padding:16px;font-size:17px;font-weight:900">🖨️ Imprimir</button></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px;color:#8a8f98;align-items:center"><button type="button" class="btn-secondary" id="etqLogoBtn" style="padding:7px 12px;font-size:12px">🖼️ Cambiar logo</button><input type="file" id="etqLogoFile" accept="image/*" style="display:none"><button type="button" class="btn-secondary" id="etqLogoReset" style="padding:7px 12px;font-size:12px">↩︎ Logo original</button></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px;color:#8a8f98;align-items:center"><button type="button" class="btn-secondary" id="etqGiroBtn" style="padding:7px 12px;font-size:12px">↻ Girar 180°</button><button type="button" class="btn-secondary" id="etqLogoBtn" style="padding:7px 12px;font-size:12px">🖼️ Cambiar logo</button><input type="file" id="etqLogoFile" accept="image/*" style="display:none"><button type="button" class="btn-secondary" id="etqLogoReset" style="padding:7px 12px;font-size:12px">↩︎ Logo original</button></div>
       <div style="font-size:11px;color:#6b7280;margin-top:10px;line-height:1.5">Los datos de Colderman (remitente), el QR y los íconos son fijos. Si cambian, avísame.</div>
     </div>`;
   const box=ov.querySelector("#etqBox");
@@ -2284,7 +2289,8 @@ function abrirEtiqueta(d){
   function redibujar(){ w.innerHTML=htmlEtq(1); const h=ov.querySelector("#etqHint"); if(h){ const nb=nBultos(); h.textContent=nb?`Se imprimirán ${nb} etiquetas: BULTO 1 DE ${nb}, 2 DE ${nb}… (se ignoran las copias).`:"Sin bultos: se imprime la etiqueta sin numerar."; } w.style.transform="none"; etqAjustar(w); escalar(); }
   redibujar();
   ov.querySelectorAll("[data-etq]").forEach(i=>{ i.oninput=()=>{ v[i.dataset.etq]=i.dataset.etq==="copias"?i.value:i.value; redibujar(); }; });
-  ov.querySelector("#etqCerrar").onclick=()=>{ ov.remove(); document.body.classList.remove("etq-print"); };
+  ov.querySelector("#etqCerrar").onclick=()=>{ ov.remove(); document.body.classList.remove("etq-print","etq-giro"); };
+  const bG=ov.querySelector("#etqGiroBtn"); const pintaG=()=>{ bG.textContent=etqGiro()?"↻ Girada 180° (tocar para volver)":"↻ Girar 180°"; }; pintaG(); bG.onclick=()=>{ try{ localStorage.setItem("etqGiro",etqGiro()?"":"1"); }catch(e){} pintaG(); };
   ov.querySelector("#etqLogoBtn").onclick=()=>ov.querySelector("#etqLogoFile").click();
   ov.querySelector("#etqLogoReset").onclick=()=>{ try{ localStorage.removeItem("etqLogo"); }catch(e){} redibujar(); };
   ov.querySelector("#etqLogoFile").onchange=ev=>{
@@ -2295,10 +2301,11 @@ function abrirEtiqueta(d){
   };
   ov.querySelector("#etqImprimir").onclick=()=>{
     const n=nBultos()||Math.max(1,Math.min(20,parseInt(v.copias,10)||1));
-    w.innerHTML=Array.from({length:n},(_,k)=>htmlEtq(k+1)).join("");
+    w.innerHTML=Array.from({length:n},(_,k)=>`<div class="etq-page">${htmlEtq(k+1)}</div>`).join("");
     w.style.transform="none"; w.style.zoom="1"; etqAjustar(w);
+    document.body.classList.toggle("etq-giro",etqGiro());
     document.body.classList.add("etq-print");
-    const fin=()=>{ document.body.classList.remove("etq-print"); window.removeEventListener("afterprint",fin); redibujar(); if(d&&d.id) dbEtiquetaImpresa(d.id,n); };
+    const fin=()=>{ document.body.classList.remove("etq-print","etq-giro"); window.removeEventListener("afterprint",fin); redibujar(); if(d&&d.id) dbEtiquetaImpresa(d.id,n); };
     window.addEventListener("afterprint",fin);
     setTimeout(()=>{ try{ window.print(); }catch(e){ fin(); showToast("Este dispositivo no permite imprimir"); } },80);
   };
