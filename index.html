@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+  <!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
@@ -2249,7 +2249,7 @@ function etqPruebaHtml(){
 }
 function etqGiro(){ try{ return localStorage.getItem("etqGiro")==="1"; }catch(e){ return false; } }
 function etqLogoActual(){ try{ return localStorage.getItem("etqLogo")||ETQ_LOGO_DEFAULT; }catch(e){ return ETQ_LOGO_DEFAULT; } }
-function abrirEtiqueta(d){
+function abrirEtiqueta(d,auto){
   etqCss();
   const prev=document.getElementById("etqOverlay"); if(prev) prev.remove();
   const v={
@@ -2281,10 +2281,14 @@ function abrirEtiqueta(d){
     <div class="etq-ui" style="max-width:700px;margin:0 auto">
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px"><div style="grid-column:1/3">${campo("nombre","DESTINATARIO")}</div><div>${campo("rut","RUT")}</div><div>${campo("telefono","TELÉFONO")}</div><div>${campo("transporte","TRANSPORTE")}</div><div>${campo("bultos","BULTOS (opcional)")}</div><div>${campo("copias","COPIAS")}</div><div id="etqHint" style="grid-column:1/3;font-size:11px;color:#8a8f98;margin-top:6px;line-height:1.4"></div><div style="grid-column:1/3">${campo("destino","DESTINO (después de “DESTINO:”)")}</div></div>
       <div style="display:flex;gap:10px;margin:14px 0 8px"><button type="button" class="btn-primary" id="etqImprimir" style="flex:1;padding:16px;font-size:17px;font-weight:900">🖨️ Imprimir</button></div>
-      <div style="margin:6px 0 14px;padding:10px 12px;border-radius:12px;background:#16171a;border:1px solid #2a2b30">
-        <div style="font-size:12px;font-weight:800;color:#fff;margin-bottom:6px">📋 Copiar para pegar en P-touch Editor</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">${[["nombre","Destinatario"],["rut","RUT"],["telefono","Teléfono"],["transporte","Transporte"],["destino","Destino"]].map(([k,l])=>`<button type="button" class="chip" data-etq-copy="${k}">${l}</button>`).join("")}<button type="button" class="chip active" data-etq-copy="todo">Todo (una línea por dato)</button></div>
-        <div style="font-size:11px;color:#6b7280;margin-top:6px;line-height:1.4">Toca el dato, pégalo en su recuadro de la plantilla (Ctrl+V) y sigue con el siguiente.</div>
+      <div style="margin:6px 0 14px;padding:12px;border-radius:12px;background:#16171a;border:1px solid #2a2b30">
+        <div style="font-size:12px;font-weight:800;color:#fff;margin-bottom:8px">📋 Copiar para P-touch Editor (un solo cuadro)</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn-primary" data-etq-copy="todo" style="flex:1;min-width:150px;padding:14px;font-size:15px;font-weight:900">📋 Copiar todo</button>
+          <button type="button" class="btn-secondary" data-etq-copy="titulos" style="flex:1;min-width:150px;padding:14px;font-size:14px;font-weight:800">📋 Copiar con títulos</button>
+        </div>
+        <div style="font-size:11px;color:#6b7280;margin-top:8px;line-height:1.5"><b>Copiar todo:</b> una línea por dato (nombre, RUT, teléfono, transporte, destino).<br><b>Con títulos:</b> agrega “RUT:”, “TELEFONO:”, “TRANSPORTE:” y “DESTINO:”.<br>En P-touch Editor haz clic en el cuadro de texto y pega con Ctrl+V.</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center"><span style="font-size:11px;color:#6b7280">Por separado:</span>${[["nombre","Destinatario"],["rut","RUT"],["telefono","Teléfono"],["transporte","Transporte"],["destino","Destino"]].map(([k,l])=>`<button type="button" class="chip" data-etq-copy="${k}">${l}</button>`).join("")}</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px;color:#8a8f98;align-items:center"><button type="button" class="btn-secondary" id="etqPrueba" style="padding:7px 12px;font-size:12px">📐 Hoja de prueba</button><button type="button" class="btn-secondary" id="etqGiroBtn" style="padding:7px 12px;font-size:12px">↻ Girar 180°</button><button type="button" class="btn-secondary" id="etqLogoBtn" style="padding:7px 12px;font-size:12px">🖼️ Cambiar logo</button><input type="file" id="etqLogoFile" accept="image/*" style="display:none"><button type="button" class="btn-secondary" id="etqLogoReset" style="padding:7px 12px;font-size:12px">↩︎ Logo original</button></div>
       <div style="font-size:11px;color:#6b7280;margin-top:10px;line-height:1.5">Los datos de Colderman (remitente), el QR y los íconos son fijos. Si cambian, avísame.</div>
@@ -2313,12 +2317,13 @@ function abrirEtiqueta(d){
   };
   ov.querySelectorAll("[data-etq-copy]").forEach(b=>{ b.onclick=async()=>{
     const k=b.dataset.etqCopy;
-    const txt=k==="todo"?[v.nombre,v.rut,v.telefono,v.transporte,v.destino].map(x=>String(x||"").trim()).join("\n"):String(v[k]||"").trim();
+    const g=x=>String(v[x]||"").trim();
+    const txt=k==="todo"?[g("nombre"),g("rut"),g("telefono"),g("transporte"),g("destino")].join("\n"):k==="titulos"?[g("nombre"),"RUT: "+g("rut"),"TELEFONO: "+g("telefono"),"TRANSPORTE: "+g("transporte"),"DESTINO: "+g("destino")].join("\n"):g(k);
     let ok=false;
     try{ await navigator.clipboard.writeText(txt); ok=true; }catch(e){
       try{ const ta=document.createElement("textarea"); ta.value=txt; ta.style.cssText="position:fixed;opacity:0"; document.body.appendChild(ta); ta.select(); ok=document.execCommand("copy"); ta.remove(); }catch(e2){}
     }
-    showToast(ok?"📋 Copiado: "+(k==="todo"?"todos los datos":txt):"No se pudo copiar");
+    showToast(ok?"📋 Copiado: "+((k==="todo"||k==="titulos")?"todos los datos":txt):"No se pudo copiar");
   }; });
   ov.querySelector("#etqPrueba").onclick=()=>lanzar(1,()=>etqPruebaHtml(),false);
   ov.querySelector("#etqImprimir").onclick=()=>lanzar(nBultos()||Math.max(1,Math.min(20,parseInt(v.copias,10)||1)),k=>htmlEtq(k),true);
@@ -2332,6 +2337,7 @@ function abrirEtiqueta(d){
     setTimeout(()=>{ try{ window.print(); }catch(e){ fin(); showToast("Este dispositivo no permite imprimir"); } },80);
   }
   window.addEventListener("resize",()=>{ if(document.getElementById("etqOverlay")) escalar(); });
+  if(auto) setTimeout(()=>{ const b=ov.querySelector("#etqImprimir"); if(b) b.click(); },150);
 }
 
 // ===== RESPALDO AUTOMÁTICO DIARIO =====
@@ -2869,7 +2875,7 @@ function renderDetalle(){
     <div class="header"><button class="btn-back" id="btnBack">←</button><span style="font-weight:700;font-size:16px">Detalle</span><button class="btn-delete" id="btnDelete">🗑</button></div>
     <div class="page">
       ${(state._modoEnviar&&ticketImgs.length)?`<button class="btn-primary" id="btnEnviarGrande" style="width:100%;background:#25D366;padding:16px;font-size:16px;margin-bottom:12px">📲 Enviar foto + texto por WhatsApp</button>`:""}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn-primary" id="btnEditar">✏️ Editar</button><button class="btn-secondary" id="btnShareOnlyText">💬 Texto</button><button class="btn-secondary" id="btnEtiqueta">🏷️ Etiqueta${d.etiquetaImpresa?" ✓":""}</button></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn-primary" id="btnEditar">✏️ Editar</button><button class="btn-secondary" id="btnShareOnlyText">💬 Texto</button><button class="btn-secondary" id="btnEtiquetaDirecta" style="border-color:rgba(94,234,212,.5);color:#5eead4">🖨️ Imprimir etiqueta${d.etiquetaImpresa?" ✓":""}</button><button class="btn-secondary" id="btnEtiqueta">🏷️ Ver / editar etiqueta</button></div>
       <div style="background:#1a1a1a;border-radius:16px;padding:20px;margin-bottom:16px;border:1px solid #2a2a2a"><div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;gap:8px"><div><div style="font-size:18px;font-weight:800">${d.nombre} <span class="btn-copy" data-copy="${(d.nombre||"").toUpperCase().replace(/"/g,"&quot;")}" data-label="Nombre" style="cursor:pointer;font-size:14px;opacity:.6">📋</span></div>${d.rut?`<div style="color:#888;font-size:13px">RUT: ${d.rut} <span class="btn-copy" data-copy="${(d.rut||"").toUpperCase().replace(/"/g,"&quot;")}" data-label="RUT" style="cursor:pointer;opacity:.6">📋</span></div>`:""}</div>${badgeDespacho(d)}</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${d.nDoc?`<span class="pill">📄 N° ${d.nDoc}</span>`:""}${d.tracking?`<span class="pill">🚚 ${d.tracking}</span>`:""}${ticketImgs.length?`<span class="pill">🧾 ${ticketImgs.length} ticket${ticketImgs.length>1?"s":""}</span>`:`<span class="pill">🧾 Sin ticket</span>`}</div><div class="row"><span class="lbl">Tipo</span><span class="val">${UP(d.tipoCompra==="importacion"?"🌏 Importación":d.tipoCompra==="mixto"?"🌏🇨🇱 Mixto (Importación + Nacional)":"🇨🇱 Compra nacional")}</span></div>${empresaLabel?`<div class="row"><span class="lbl">Empresa</span><span class="val">${UP(empresaLabel)}</span></div>`:""}<div class="row"><span class="lbl">Destino</span><span class="val">${UP(destinoLabel)}</span></div>${agenciaLabel?`<div class="row"><span class="lbl">Agencia</span><span class="val">${UP(agenciaLabel)} <span class="btn-copy" data-copy="${UP(agenciaLabel).replace(/"/g,"&quot;")}" data-label="Transporte" style="cursor:pointer;opacity:.6">📋</span></span></div>`:""}${d.direccionDestino?`<div class="row"><span class="lbl">Dirección</span><span class="val">${UP(d.direccionDestino)} <span class="btn-copy" data-copy="${UP(d.direccionDestino).replace(/"/g,"&quot;")}" data-label="Dirección" style="cursor:pointer;opacity:.6">📋</span></span></div>`:""}${d.region?`<div class="row"><span class="lbl">Región</span><span class="val">${UP(d.region)}</span></div>`:""}${d.bultos?`<div class="row"><span class="lbl">Bultos</span><span class="val">${UP(d.bultos)}</span></div>`:""}${d.telefono?`<div class="row"><span class="lbl">Teléfono</span><span class="val">${UP(d.telefono)} <span class="btn-copy" data-copy="${UP(d.telefono).replace(/"/g,"&quot;")}" data-label="Teléfono" style="cursor:pointer;opacity:.6">📋</span></span></div>`:""}${d.notas?`<div class="row"><span class="lbl">Notas</span><span class="val">${UP(d.notas)}</span></div>`:""}<div class="row"><span class="lbl">Ingresado</span><span class="val">${UP(d.fecha||"")}</span></div></div>
       <div style="font-size:13px;color:#aaa;font-weight:700;margin:16px 0 10px">DOCUMENTO ORIGINAL</div>
       ${d.docUrl?`<a href="${escapeHtml(d.docUrl)}" target="_blank" rel="noopener" class="btn-secondary" style="display:block;text-align:center;text-decoration:none;padding:12px;margin:0 0 12px;border-radius:14px;font-weight:800">📄 Ver factura en Bsale</a>`:""}
@@ -2924,6 +2930,7 @@ function bindDetalle(){
     const fresh=await fetchImgsNow(d.fbKey);
     irANuevo({...emptyForm(),...d,imgPreview:fresh.docImg||null,ticketImgs:[...fresh.ticketImgs],ticketImg:fresh.ticketImgs[0]||""});
   };
+  const btnEtqD=document.getElementById("btnEtiquetaDirecta"); if(btnEtqD) btnEtqD.onclick=()=>abrirEtiqueta(d,true);
   const btnEtq=document.getElementById("btnEtiqueta"); if(btnEtq) btnEtq.onclick=()=>abrirEtiqueta(d);
   const btnText=document.getElementById("btnShareOnlyText"); if(btnText){ btnText.onclick=()=>abrirWhatsappTexto(buildWhatsappMessage(d)); }
   const btnGuardarTracking=document.getElementById("btnGuardarTracking");
