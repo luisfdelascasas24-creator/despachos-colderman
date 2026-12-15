@@ -2207,9 +2207,8 @@ function etqHtml(v,logo,ib,nb){
       <div class="etq-cell" style="width:81.6mm">
         <div style="font-size:2.7mm;font-weight:700;letter-spacing:.2mm">DESTINATARIO:</div>
         <div class="etq-nombre" style="font-size:7.6mm;font-weight:800;line-height:1.06;margin-top:.4mm;word-break:break-word">${e(v.nombre)}</div>
-        ${String(v.notas||"").trim()?`<div class="etq-notas" style="display:inline-block;font-size:4.6mm;font-weight:800;line-height:1.1;white-space:nowrap;transform-origin:left;margin-top:.5mm">${e(String(v.notas).trim())}</div>`:""}
-        <div style="display:flex;align-items:baseline;gap:1.5mm;margin-top:.6mm"><span style="font-size:4mm;font-weight:800">RUT:</span></div>
-        <div class="etq-rut" style="display:inline-block;font-size:7mm;font-weight:800;line-height:1;white-space:nowrap;margin-top:.3mm">${e(v.rut)}</div>
+        ${String(v.notas||"").trim()?`<div class="etq-notas" style="display:inline-block;font-size:4.6mm;font-weight:800;line-height:1.1;white-space:nowrap;transform-origin:left;margin-top:.5mm">${e(String(v.notas).trim().toUpperCase())}</div>`:""}
+        <div class="etq-rut" style="display:inline-block;font-size:6.8mm;font-weight:800;line-height:1;white-space:nowrap;margin-top:.8mm"><span style="font-size:.6em">RUT:</span> ${e(v.rut)}</div>
       </div>
       <div class="etq-cell" style="flex:1">
         <div style="font-size:5.4mm;letter-spacing:.2mm">TELEFONO:</div>
@@ -2230,7 +2229,7 @@ function etqAjustar(root){
   const cond=(el,anchoMax,minSx)=>{ if(!el) return; el.style.transform=""; const w=el.offsetWidth; if(w>anchoMax){ const sx=Math.max(minSx,anchoMax/w); el.style.transform=`scaleX(${sx})`; } };
   root.querySelectorAll(".etq").forEach(et=>{
     const nom=et.querySelector(".etq-nombre"); if(nom){ base(nom);
-      const sc=(root.offsetWidth?root.getBoundingClientRect().width/root.offsetWidth:1)||1, maxH=(et.querySelector('.etq-notas')?13.5:17.5)*96/25.4;
+      const sc=(root.offsetWidth?root.getBoundingClientRect().width/root.offsetWidth:1)||1, maxH=(et.querySelector('.etq-notas')?14.5:17.5)*96/25.4;
       let fs=parseFloat(getComputedStyle(nom).fontSize),g=0;
       while(nom.getBoundingClientRect().height/sc>maxH+.5&&fs>10&&g++<80){ fs-=.5; nom.style.fontSize=fs+"px"; } }
     const nt=et.querySelector(".etq-notas"); if(nt) cond(nt,nt.parentElement.clientWidth-10,.55);
