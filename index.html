@@ -1,4 +1,4 @@
-  <!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
@@ -2207,6 +2207,7 @@ function etqHtml(v,logo,ib,nb){
       <div class="etq-cell" style="width:81.6mm">
         <div style="font-size:2.7mm;font-weight:700;letter-spacing:.2mm">DESTINATARIO:</div>
         <div class="etq-nombre" style="font-size:7.6mm;font-weight:800;line-height:1.06;margin-top:.4mm;word-break:break-word">${e(v.nombre)}</div>
+        ${String(v.notas||"").trim()?`<div class="etq-notas" style="display:inline-block;font-size:4.6mm;font-weight:800;line-height:1.1;white-space:nowrap;transform-origin:left;margin-top:.5mm">${e(String(v.notas).trim())}</div>`:""}
         <div style="display:flex;align-items:baseline;gap:1.5mm;margin-top:.6mm"><span style="font-size:4mm;font-weight:800">RUT:</span></div>
         <div class="etq-rut" style="display:inline-block;font-size:7mm;font-weight:800;line-height:1;white-space:nowrap;margin-top:.3mm">${e(v.rut)}</div>
       </div>
@@ -2229,9 +2230,10 @@ function etqAjustar(root){
   const cond=(el,anchoMax,minSx)=>{ if(!el) return; el.style.transform=""; const w=el.offsetWidth; if(w>anchoMax){ const sx=Math.max(minSx,anchoMax/w); el.style.transform=`scaleX(${sx})`; } };
   root.querySelectorAll(".etq").forEach(et=>{
     const nom=et.querySelector(".etq-nombre"); if(nom){ base(nom);
-      const sc=(root.offsetWidth?root.getBoundingClientRect().width/root.offsetWidth:1)||1, maxH=17.5*96/25.4;
+      const sc=(root.offsetWidth?root.getBoundingClientRect().width/root.offsetWidth:1)||1, maxH=(et.querySelector('.etq-notas')?13.5:17.5)*96/25.4;
       let fs=parseFloat(getComputedStyle(nom).fontSize),g=0;
       while(nom.getBoundingClientRect().height/sc>maxH+.5&&fs>10&&g++<80){ fs-=.5; nom.style.fontSize=fs+"px"; } }
+    const nt=et.querySelector(".etq-notas"); if(nt) cond(nt,nt.parentElement.clientWidth-10,.55);
     const rut=et.querySelector(".etq-rut"); if(rut){ base(rut); const mx=rut.parentElement.clientWidth-8; let fs=parseFloat(getComputedStyle(rut).fontSize),g=0; while(rut.scrollWidth>mx&&fs>12&&g++<60){ fs-=.5; rut.style.fontSize=fs+"px"; } }
     const fono=et.querySelector(".etq-fono"); if(fono){ base(fono); let fs=parseFloat(getComputedStyle(fono).fontSize),g=0; const mx=fono.parentElement.clientWidth-8; while(fono.scrollWidth>mx&&fs>10&&g++<40){ fs-=.5; fono.style.fontSize=fs+"px"; } }
     const tl=et.querySelector(".etq-tlabel"); if(tl) cond(tl,tl.closest(".etq-cell").clientWidth-10,.5);
@@ -2258,6 +2260,7 @@ function abrirEtiqueta(d,auto){
     telefono:String(d.telefono||"").trim(),
     transporte:String(getAgencyLabel(d)||"").toUpperCase().trim(),
     destino:String(d.direccionDestino||d.region||"").toUpperCase().trim(),
+    notas:String(d.notas||"").replace(/\s+/g," ").trim(),
     copias:1,
     bultos:(parseInt(d.bultos,10)>=2?String(parseInt(d.bultos,10)):"")
   };
@@ -2279,17 +2282,8 @@ function abrirEtiqueta(d,auto){
     </div>
     <div style="max-width:700px;margin:0 auto 10px"><div id="etqBox" style="background:#fff;border-radius:6px;overflow:hidden;width:100%"></div></div>
     <div class="etq-ui" style="max-width:700px;margin:0 auto">
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px"><div style="grid-column:1/3">${campo("nombre","DESTINATARIO")}</div><div>${campo("rut","RUT")}</div><div>${campo("telefono","TELÉFONO")}</div><div>${campo("transporte","TRANSPORTE")}</div><div>${campo("bultos","BULTOS (opcional)")}</div><div>${campo("copias","COPIAS")}</div><div id="etqHint" style="grid-column:1/3;font-size:11px;color:#8a8f98;margin-top:6px;line-height:1.4"></div><div style="grid-column:1/3">${campo("destino","DESTINO (después de “DESTINO:”)")}</div></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px"><div style="grid-column:1/3">${campo("nombre","DESTINATARIO")}</div><div style="grid-column:1/3">${campo("notas","NOTAS (ej: quién retira · opcional)")}</div><div>${campo("rut","RUT")}</div><div>${campo("telefono","TELÉFONO")}</div><div>${campo("transporte","TRANSPORTE")}</div><div>${campo("bultos","BULTOS (opcional)")}</div><div>${campo("copias","COPIAS")}</div><div id="etqHint" style="grid-column:1/3;font-size:11px;color:#8a8f98;margin-top:6px;line-height:1.4"></div><div style="grid-column:1/3">${campo("destino","DESTINO (después de “DESTINO:”)")}</div></div>
       <div style="display:flex;gap:10px;margin:14px 0 8px"><button type="button" class="btn-primary" id="etqImprimir" style="flex:1;padding:16px;font-size:17px;font-weight:900">🖨️ Imprimir</button></div>
-      <div style="margin:6px 0 14px;padding:12px;border-radius:12px;background:#16171a;border:1px solid #2a2b30">
-        <div style="font-size:12px;font-weight:800;color:#fff;margin-bottom:8px">📋 Copiar para P-touch Editor (un solo cuadro)</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn-primary" data-etq-copy="todo" style="flex:1;min-width:150px;padding:14px;font-size:15px;font-weight:900">📋 Copiar todo</button>
-          <button type="button" class="btn-secondary" data-etq-copy="titulos" style="flex:1;min-width:150px;padding:14px;font-size:14px;font-weight:800">📋 Copiar con títulos</button>
-        </div>
-        <div style="font-size:11px;color:#6b7280;margin-top:8px;line-height:1.5"><b>Copiar todo:</b> una línea por dato (nombre, RUT, teléfono, transporte, destino).<br><b>Con títulos:</b> agrega “RUT:”, “TELEFONO:”, “TRANSPORTE:” y “DESTINO:”.<br>En P-touch Editor haz clic en el cuadro de texto y pega con Ctrl+V.</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center"><span style="font-size:11px;color:#6b7280">Por separado:</span>${[["nombre","Destinatario"],["rut","RUT"],["telefono","Teléfono"],["transporte","Transporte"],["destino","Destino"]].map(([k,l])=>`<button type="button" class="chip" data-etq-copy="${k}">${l}</button>`).join("")}</div>
-      </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:12px;color:#8a8f98;align-items:center"><button type="button" class="btn-secondary" id="etqPrueba" style="padding:7px 12px;font-size:12px">📐 Hoja de prueba</button><button type="button" class="btn-secondary" id="etqGiroBtn" style="padding:7px 12px;font-size:12px">↻ Girar 180°</button><button type="button" class="btn-secondary" id="etqLogoBtn" style="padding:7px 12px;font-size:12px">🖼️ Cambiar logo</button><input type="file" id="etqLogoFile" accept="image/*" style="display:none"><button type="button" class="btn-secondary" id="etqLogoReset" style="padding:7px 12px;font-size:12px">↩︎ Logo original</button></div>
       <div style="font-size:11px;color:#6b7280;margin-top:10px;line-height:1.5">Los datos de Colderman (remitente), el QR y los íconos son fijos. Si cambian, avísame.</div>
     </div>`;
@@ -2315,16 +2309,6 @@ function abrirEtiqueta(d,auto){
     img.onload=()=>{ const m=700, s=Math.min(1,m/Math.max(img.width,img.height)); const c=document.createElement("canvas"); c.width=Math.round(img.width*s); c.height=Math.round(img.height*s); const x=c.getContext("2d"); x.fillStyle="#fff"; x.fillRect(0,0,c.width,c.height); x.drawImage(img,0,0,c.width,c.height); try{ localStorage.setItem("etqLogo",c.toDataURL("image/jpeg",.9)); }catch(e){ showToast("No se pudo guardar el logo"); } URL.revokeObjectURL(url); redibujar(); };
     img.src=url;
   };
-  ov.querySelectorAll("[data-etq-copy]").forEach(b=>{ b.onclick=async()=>{
-    const k=b.dataset.etqCopy;
-    const g=x=>String(v[x]||"").trim();
-    const txt=k==="todo"?[g("nombre"),g("rut"),g("telefono"),g("transporte"),g("destino")].join("\n"):k==="titulos"?[g("nombre"),"RUT: "+g("rut"),"TELEFONO: "+g("telefono"),"TRANSPORTE: "+g("transporte"),"DESTINO: "+g("destino")].join("\n"):g(k);
-    let ok=false;
-    try{ await navigator.clipboard.writeText(txt); ok=true; }catch(e){
-      try{ const ta=document.createElement("textarea"); ta.value=txt; ta.style.cssText="position:fixed;opacity:0"; document.body.appendChild(ta); ta.select(); ok=document.execCommand("copy"); ta.remove(); }catch(e2){}
-    }
-    showToast(ok?"📋 Copiado: "+((k==="todo"||k==="titulos")?"todos los datos":txt):"No se pudo copiar");
-  }; });
   ov.querySelector("#etqPrueba").onclick=()=>lanzar(1,()=>etqPruebaHtml(),false);
   ov.querySelector("#etqImprimir").onclick=()=>lanzar(nBultos()||Math.max(1,Math.min(20,parseInt(v.copias,10)||1)),k=>htmlEtq(k),true);
   function lanzar(n,gen,marcar){
