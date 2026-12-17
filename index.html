@@ -1427,7 +1427,7 @@ function construirCardsLista(hoy){
             <div class="meta-line">
               ${d.rut?`<span class="meta-pill">🪪 ${d.rut}</span>`:""}
               ${d.nDoc?`<span class="meta-pill">📄 ${d.nDoc}</span>`:""}
-              ${d.tracking?`<span class="meta-pill">🔎 ${d.tracking}</span>`:""}
+              
             </div>
             ${ubicPendienteHtml(d)}
             ${(()=>{ const m=productosCoincidentes(d,qBusq); if(!m.length) return ""; return `<div style="margin-top:7px;display:flex;flex-wrap:wrap;gap:5px">${m.slice(0,3).map(x=>`<span style="font-size:11px;font-weight:800;color:#f59e0b;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.3);border-radius:8px;padding:2px 8px">×${x.qty} ${escapeHtml(x.cod||"")}${x.pesado?" ⚖️":""} <span style="font-weight:600;color:#bbb">${escapeHtml(x.desc.slice(0,28))}</span></span>`).join("")}</div>`; })()}
@@ -2168,6 +2168,16 @@ function bindRevision(){
   }; });
 }
 
+// ===== Abrir un enlace en Chrome (para imprimir facturas en la otra impresora) =====
+async function abrirEnChrome(url){
+  url=String(url||""); if(!/^https?:\/\//i.test(url)){ showToast("No hay enlace de factura"); return; }
+  try{ await navigator.clipboard.writeText(url); }catch(e){}
+  try{
+    if(estaEnApkMedian()){ median.window.open(url,"external"); return; }
+    const a=document.createElement("a"); a.href="abrirchrome:?u="+encodeURIComponent(url).replace(/'/g,"%27"); a.style.display="none"; document.body.appendChild(a); a.click(); a.remove();
+  }catch(e){}
+  showToast("Abriendo Chrome… Si no abre: el enlace quedó copiado, pégalo en Chrome (Ctrl+L, Ctrl+V)",6000);
+}
 // ===== FICHA DEL CLIENTE =====
 function despachosDeCliente(d){
   const r=rutLimpio(d.rut), nm=normalizeText(d.nombre||"");
@@ -2690,7 +2700,7 @@ function renderNuevo(){
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="field"><label>RUT</label><input id="fRut" value="${escapeHtml(f.rut)}" placeholder="Ej: 12.345.678-9" autocomplete="off" /><div id="rutAviso" style="font-size:12px;color:#ef4444;font-weight:800;margin-top:4px">${f.rut&&!validarRut(f.rut)?"⚠️ El dígito verificador no calza: revisa el RUT":""}</div></div><div class="field"><label>N° Cotización / Factura / Boleta</label><input id="fNDoc" value="${escapeHtml(f.nDoc)}" placeholder="Ej: 5065" autocomplete="off" /></div></div>
       <div id="sugCliente">${sugClienteHtml(f)}</div>
       <div id="avisoStock">${avisoStockHtml(f)}</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="field"><label>Cantidad de bultos</label><input id="fBultos" type="number" min="1" value="${escapeHtml(f.bultos)}" placeholder="Ej: 3" /></div><div class="field"><label>Tracking</label><input id="fTracking" value="${escapeHtml(f.tracking)}" placeholder="Opcional / si ya lo tienes" /></div></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="field"><label>Cantidad de bultos</label><input id="fBultos" type="number" min="1" value="${escapeHtml(f.bultos)}" placeholder="Ej: 3" /></div></div>
       ${f.docUrl?`<a href="${escapeHtml(f.docUrl)}" target="_blank" rel="noopener" class="btn-secondary" style="display:block;text-align:center;text-decoration:none;padding:12px;margin:2px 0 12px;border-radius:14px;font-weight:800">📄 Ver factura en Bsale</a>`:""}
       <div class="section-sep">⚠️ Productos (verifica el código con cuidado)</div>
       <div id="productosList">${(f.productos||[]).map((p,idx)=>`
@@ -2886,7 +2896,7 @@ function bindNuevo(){
   document.getElementById("fNDoc").oninput=e=>{state.form.nDoc=e.target.value;};
   const fTel=document.getElementById("fTelefono"); if(fTel) fTel.oninput=e=>{state.form.telefono=e.target.value;};
   document.getElementById("fBultos").oninput=e=>{state.form.bultos=e.target.value;};
-  document.getElementById("fTracking").oninput=e=>{state.form.tracking=e.target.value;};
+  
   document.getElementById("tabImport").onclick=()=>{state.form.tipoCompra="importacion";re();};
   document.getElementById("tabNacional").onclick=()=>{state.form.tipoCompra="nacional";re();};
   const tabMixto=document.getElementById("tabMixto"); if(tabMixto) tabMixto.onclick=()=>{state.form.tipoCompra="mixto";re();};
@@ -2921,10 +2931,11 @@ function renderDetalle(){
     <div class="header"><button class="btn-back" id="btnBack">←</button><span style="font-weight:700;font-size:16px">Detalle</span><button class="btn-delete" id="btnDelete">🗑</button></div>
     <div class="page">
       ${(state._modoEnviar&&ticketImgs.length)?`<button class="btn-primary" id="btnEnviarGrande" style="width:100%;background:#25D366;padding:16px;font-size:16px;margin-bottom:12px">📲 Enviar foto + texto por WhatsApp</button>`:""}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn-primary" id="btnEditar">✏️ Editar</button><button class="btn-secondary" id="btnShareOnlyText">💬 Texto</button><button class="btn-secondary" id="btnEtiquetaDirecta" style="border-color:rgba(94,234,212,.5);color:#5eead4">🖨️ Imprimir etiqueta${d.etiquetaImpresa?" ✓":""}</button><button class="btn-secondary" id="btnEtiqueta">🏷️ Ver / editar etiqueta</button><button class="btn-secondary" id="btnFichaCli">👤 Ficha del cliente</button></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn-primary" id="btnEditar">✏️ Editar</button><button class="btn-secondary" id="btnEtiquetaDirecta" style="border-color:rgba(94,234,212,.5);color:#5eead4">🖨️ Imprimir etiqueta${d.etiquetaImpresa?" ✓":""}</button><button class="btn-secondary" id="btnEtiqueta">🏷️ Ver / editar etiqueta</button><button class="btn-secondary" id="btnFichaCli">👤 Ficha del cliente</button></div>
       <div style="background:#1a1a1a;border-radius:16px;padding:20px;margin-bottom:16px;border:1px solid #2a2a2a"><div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;gap:8px"><div><div style="font-size:18px;font-weight:800">${d.nombre} <span class="btn-copy" data-copy="${(d.nombre||"").toUpperCase().replace(/"/g,"&quot;")}" data-label="Nombre" style="cursor:pointer;font-size:14px;opacity:.6">📋</span></div>${d.rut?`<div style="color:#888;font-size:13px">RUT: ${d.rut} <span class="btn-copy" data-copy="${(d.rut||"").toUpperCase().replace(/"/g,"&quot;")}" data-label="RUT" style="cursor:pointer;opacity:.6">📋</span></div>`:""}</div>${badgeDespacho(d)}</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${d.nDoc?`<span class="pill">📄 N° ${d.nDoc}</span>`:""}${d.tracking?`<span class="pill">🚚 ${d.tracking}</span>`:""}${ticketImgs.length?`<span class="pill">🧾 ${ticketImgs.length} ticket${ticketImgs.length>1?"s":""}</span>`:`<span class="pill">🧾 Sin ticket</span>`}</div><div class="row"><span class="lbl">Tipo</span><span class="val">${UP(d.tipoCompra==="importacion"?"🌏 Importación":d.tipoCompra==="mixto"?"🌏🇨🇱 Mixto (Importación + Nacional)":"🇨🇱 Compra nacional")}</span></div>${empresaLabel?`<div class="row"><span class="lbl">Empresa</span><span class="val">${UP(empresaLabel)}</span></div>`:""}<div class="row"><span class="lbl">Destino</span><span class="val">${UP(destinoLabel)}</span></div>${agenciaLabel?`<div class="row"><span class="lbl">Agencia</span><span class="val">${UP(agenciaLabel)} <span class="btn-copy" data-copy="${UP(agenciaLabel).replace(/"/g,"&quot;")}" data-label="Transporte" style="cursor:pointer;opacity:.6">📋</span></span></div>`:""}${d.direccionDestino?`<div class="row"><span class="lbl">Dirección</span><span class="val">${UP(d.direccionDestino)} <span class="btn-copy" data-copy="${UP(d.direccionDestino).replace(/"/g,"&quot;")}" data-label="Dirección" style="cursor:pointer;opacity:.6">📋</span></span></div>`:""}${d.region?`<div class="row"><span class="lbl">Región</span><span class="val">${UP(d.region)}</span></div>`:""}${d.bultos?`<div class="row"><span class="lbl">Bultos</span><span class="val">${UP(d.bultos)}</span></div>`:""}${d.telefono?`<div class="row"><span class="lbl">Teléfono</span><span class="val">${UP(d.telefono)} <span class="btn-copy" data-copy="${UP(d.telefono).replace(/"/g,"&quot;")}" data-label="Teléfono" style="cursor:pointer;opacity:.6">📋</span></span></div>`:""}${d.notas?`<div class="row"><span class="lbl">Notas</span><span class="val">${UP(d.notas)}</span></div>`:""}<div class="row"><span class="lbl">Ingresado</span><span class="val">${UP(d.fecha||"")}</span></div></div>
       <div style="font-size:13px;color:#aaa;font-weight:700;margin:16px 0 10px">DOCUMENTO ORIGINAL</div>
       ${d.docUrl?`<a href="${escapeHtml(d.docUrl)}" target="_blank" rel="noopener" class="btn-secondary" style="display:block;text-align:center;text-decoration:none;padding:12px;margin:0 0 12px;border-radius:14px;font-weight:800">📄 Ver factura en Bsale</a>`:""}
+      ${d.docUrl?`<button type="button" class="btn-secondary" id="btnFacturaChrome" style="display:block;width:100%;text-align:center;padding:12px;margin:0 0 12px;border-radius:14px;font-weight:800">🖨️ Imprimir factura en Chrome</button>`:""}
       ${docImg?`<div class="gallery"><div class="thumb" data-doc-open="1"><img src="${docImg}" alt="Documento" /><div class="thumb-label">Documento</div></div></div>`:cargandoImgs?`<div style="color:#777;font-size:13px;margin-bottom:16px">⏳ Cargando foto...</div>`:`<div style="color:#555;font-size:13px;margin-bottom:16px">Sin documento adjunto.</div>`}
       ${(Array.isArray(d.productos)&&d.productos.length)?`<div style="font-size:13px;color:#aaa;font-weight:700;margin:16px 0 10px">⚠️ PRODUCTOS (VERIFICA EL CÓDIGO)</div><div style="margin-bottom:16px">${d.productos.map(p=>`<div style="background:#1a1a1a;border:1px solid #3b2400;border-radius:12px;padding:10px 14px;margin-bottom:8px"><div style="font-size:16px;font-weight:900;color:#ff8c00;letter-spacing:.5px">${p.codigo||"(sin código)"}${empresaDeProducto(d,p)?` <span style="font-size:11px;font-weight:800;color:#ccc;background:#111;border:1px solid #3b2400;border-radius:999px;padding:2px 8px;vertical-align:middle">🏭 ${empresaDeProducto(d,p)}</span>`:""}</div>${p.codigo&&state.ubic?(()=>{const _c=String(p.codigo).trim(),t=ubicacionDe(_c),sk=stockDe(_c);return `<div style="display:flex;flex-wrap:wrap;gap:3px 12px;font-size:13px;font-weight:800;margin-top:4px">${t?`<span style="color:#5eead4">📍 ${escapeHtml(t)}</span>`:`<span style="color:#6b7280;font-weight:600">📍 sin ubicación registrada</span>`}${sk!==null?`<span style="color:${sk<=0?"#f87171":sk<=2?"#fbbf24":"#6ee7b7"}">📦 Stock: ${sk}</span>`:""}</div>`;})():""}${p.descripcion?`<div style="font-size:12px;color:#bbb;margin-top:2px">${p.descripcion}</div>`:""}${(empresaDeProducto(d,p)&&getAgencyLabel(d))?`<div style="font-size:12px;color:#3b82f6;font-weight:800;margin-top:4px">🚚 Se despacha por: ${escapeHtml(getAgencyLabel(d))}</div>`:""}</div>`).join("")}</div>`:""}
       ${(d.tipoCompra==="nacional"||d.tipoCompra==="mixto")&&d.estado==="pendiente"?`
@@ -2937,14 +2948,6 @@ function renderDetalle(){
         <div class="chips"><button type="button" class="chip ${r&&r.tipo==="hoy"?"active":""}" data-retiro="hoy">Retira HOY</button><button type="button" class="chip ${r&&r.tipo==="manana"?"active":""}" data-retiro="manana">Mañana</button>${d.retiroFecha?`<button type="button" class="chip" data-retiro="quitar">Quitar marca</button>`:""}</div></div>`; })():""}
       <div style="font-size:13px;color:#aaa;font-weight:700;margin:16px 0 10px">CAMBIAR ESTADO</div>
       ${Object.entries(ESTADOS).filter(([k])=>k!=="falta_doc"||d.estado==="falta_doc").map(([k,v])=>`<button class="btn-estado" data-estado="${k}" data-fbkey="${d.fbKey||""}" style="color:${v.color};border-color:${d.estado===k?v.color:"#333"};background:${d.estado===k?v.bg:"#1a1a1a"}">${d.estado===k?'<span class="check-anim">✓</span> ':""}${v.label}</button>`).join("")}
-      <div style="font-size:13px;color:#aaa;font-weight:700;margin:18px 0 10px">TRACKING</div>
-      <div class="field" style="margin-bottom:12px">
-        <label>Número de seguimiento</label>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <input id="detalleTrackingInput" value="${d.tracking||""}" placeholder="Escribe o corrige el tracking" style="flex:1;min-width:220px" />
-          <button id="btnGuardarTracking" class="btn-secondary" style="white-space:nowrap">Guardar</button>
-        </div>
-      </div>
       ${state.ticketStatusId===d.id && state.ticketStatusMessage?`<div class="banner ${state.ticketStatusType==="warn"?"warn":"info"}" style="margin:0 0 12px 0;max-width:none">${state.ticketStatusMessage}</div>`:""}
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 0 10px">
         <div style="font-size:13px;color:#aaa;font-weight:700">TICKETS DE ENTREGA</div>
@@ -2978,8 +2981,9 @@ function bindDetalle(){
   };
   const btnEtqD=document.getElementById("btnEtiquetaDirecta"); if(btnEtqD) btnEtqD.onclick=()=>abrirEtiqueta(d,true);
   const btnEtq=document.getElementById("btnEtiqueta"); if(btnEtq) btnEtq.onclick=()=>abrirEtiqueta(d);
+  const btnCh=document.getElementById("btnFacturaChrome"); if(btnCh) btnCh.onclick=()=>abrirEnChrome(d.docUrl);
   const btnFc=document.getElementById("btnFichaCli"); if(btnFc) btnFc.onclick=()=>abrirFichaCliente(d);
-  const btnText=document.getElementById("btnShareOnlyText"); if(btnText){ btnText.onclick=()=>abrirWhatsappTexto(buildWhatsappMessage(d)); }
+  
   const btnGuardarTracking=document.getElementById("btnGuardarTracking");
   if(btnGuardarTracking){
     btnGuardarTracking.onclick=()=>{
