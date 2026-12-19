@@ -1351,7 +1351,7 @@ async function guardar(){
   const emailActual=(window._auth && window._auth.currentUser && window._auth.currentUser.email) || "";
   const base={
     ...(existe||{}),
-    id:existe?f.id:Date.now(), fbKey:existe?(f.fbKey||existe.fbKey||""):(f.fbKey||""), ts:Date.now(), nombre:sanitizeName(f.nombre.trim()), rut:f.rut.trim(), nDoc:(f.nDoc||"").trim(), docUrl:f.docUrl||(existe&&existe.docUrl)||"", telefono:(f.telefono||"").trim(), bultos:f.bultos||"", tracking:(f.tracking||"").trim(), productos:Array.isArray(f.productos)?f.productos.filter(p=>p.codigo||p.descripcion):[], docImg:docImgUrl, tipoCompra:f.tipoCompra, empresaNacional:f.empresaNacional, empresaNacionalCustom:(f.empresaNacionalCustom||"").trim(), destino:f.destino, agencia:f.agencia, agenciaCustom:(f.agenciaCustom||"").trim(), direccionDestino:(f.direccionDestino||"").trim(), region:f.region||"", notas:(f.notas||"").trim(), ticketImgs:Array.isArray(f.ticketImgs)?f.ticketImgs:(f.ticketImg?[f.ticketImg]:[]), ticketImg:(Array.isArray(f.ticketImgs)?f.ticketImgs[0]:f.ticketImg)||"", estado:existe?(f.estado||existe.estado||"pendiente"):"pendiente", fecha:existe?(f.fecha||existe.fecha):new Date().toLocaleDateString("es-CL"), creadoPor:existe?(existe.creadoPor||""):emailActual, editadoPor:existe?emailActual:"", historial:existe?addHistory(existe,"Despacho editado",`Se actualizaron datos del despacho${emailActual?" · "+nombreDeUsuario(emailActual):""}`):addHistory({historial:[]},"Despacho creado",`Creación inicial${emailActual?" · "+nombreDeUsuario(emailActual):""}`)
+    id:existe?f.id:Date.now(), fbKey:existe?(f.fbKey||existe.fbKey||""):(f.fbKey||""), ts:Date.now(), nombre:sanitizeName(f.nombre.trim()), rut:f.rut.trim(), nDoc:(f.nDoc||"").trim(), docUrl:f.docUrl||(existe&&existe.docUrl)||"", docTipo:f.docTipo||(existe&&existe.docTipo)||"", facturaUrl:(existe&&existe.facturaUrl)||"", facturaNum:(existe&&existe.facturaNum)||"", telefono:(f.telefono||"").trim(), bultos:f.bultos||"", tracking:(f.tracking||"").trim(), productos:Array.isArray(f.productos)?f.productos.filter(p=>p.codigo||p.descripcion):[], docImg:docImgUrl, tipoCompra:f.tipoCompra, empresaNacional:f.empresaNacional, empresaNacionalCustom:(f.empresaNacionalCustom||"").trim(), destino:f.destino, agencia:f.agencia, agenciaCustom:(f.agenciaCustom||"").trim(), direccionDestino:(f.direccionDestino||"").trim(), region:f.region||"", notas:(f.notas||"").trim(), ticketImgs:Array.isArray(f.ticketImgs)?f.ticketImgs:(f.ticketImg?[f.ticketImg]:[]), ticketImg:(Array.isArray(f.ticketImgs)?f.ticketImgs[0]:f.ticketImg)||"", estado:existe?(f.estado||existe.estado||"pendiente"):"pendiente", fecha:existe?(f.fecha||existe.fecha):new Date().toLocaleDateString("es-CL"), creadoPor:existe?(existe.creadoPor||""):emailActual, editadoPor:existe?emailActual:"", historial:existe?addHistory(existe,"Despacho editado",`Se actualizaron datos del despacho${emailActual?" · "+nombreDeUsuario(emailActual):""}`):addHistory({historial:[]},"Despacho creado",`Creación inicial${emailActual?" · "+nombreDeUsuario(emailActual):""}`)
   };
   if(existe){ dbActualizar(base); showToast("Despacho editado"); } else { dbGuardar(base); showToast("Despacho guardado"); state._nuevoDestacadoId=base.id; setTimeout(()=>{ if(state._nuevoDestacadoId===base.id){ state._nuevoDestacadoId=null; render(); } },2200); }
   volverALista({_restoreScroll:existe?state.listScroll:0});
@@ -1630,7 +1630,7 @@ function crearDespachoDesdeDoc(doc){
   f.nombre=sanitizeName(String(doc.empresa||doc.cliente||"").trim());
   f.rut=doc.rut?formatearRut(doc.rut):"";
   f.nDoc=doc.numero||"";
-  f.docUrl=doc.url||"";
+  f.docUrl=doc.url||""; f.docTipo=doc.tipo||"";
   f.telefono=doc.telefono?formatTelefonoCL(doc.telefono):"";
   f.productos=(doc.productos||[]).filter(p=>p.codigo||p.descripcion).map(p=>({codigo:p.codigo||"",descripcion:`${p.cantidad||1} ${p.codigo||""} ${p.descripcion||""}`.replace(/\s+/g," ").trim()}));
   irANuevo(f);
@@ -2168,6 +2168,39 @@ function bindRevision(){
   }; });
 }
 
+// ===== FACTURA DEL DESPACHO (si se creó desde una cotización, busca la factura real) =====
+function _matchFacturaEn(d,docs){
+  const rut=rutLimpio(d.rut); if(rut.length<7) return null;
+  const n=_numDoc(d.nDoc); const nc=x=>String(x||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+  const pool=(docs||[]).filter(x=>x&&x.url&&rutLimpio(x.rut)===rut&&!/boleta/i.test(x.tipo||""));
+  const porRef=pool.find(x=>n&&(x.referencias||[]).map(_numDoc).includes(n)); if(porRef) return porRef;
+  const txt=nc(productosResumen(d).map(p=>p.cod).join(" "));
+  return pool.find(x=>{ const c=(x.productos||[]).map(p=>nc(p.codigo)).filter(Boolean); return c.length&&txt&&c.every(k=>txt.includes(k))&&Math.abs((d.ts||0)-(x.fecha||0)*1000)<8*86400000; })||null;
+}
+function facturaInfo(d){
+  try{
+    const an=docsBsaleAnalizados().find(r=>r.estado==="subido"&&r.prob&&r.prob.id===d.id&&r.doc&&r.doc.url);
+    if(an) return {url:an.doc.url,num:an.doc.numero,tipo:"factura",fuente:"cruce"};
+  }catch(e){}
+  if(d.facturaUrl) return {url:d.facturaUrl,num:d.facturaNum||"",tipo:"factura",fuente:"guardada"};
+  const ex=state._facExtra&&state._facExtra[d.id]; if(ex&&ex.url) return {url:ex.url,num:ex.num||"",tipo:"factura",fuente:"cruce"};
+  if(d.docUrl) return {url:d.docUrl,num:d.nDoc||"",tipo:/cotiz/i.test(d.docTipo||"")?"cotizacion":"factura",fuente:"original"};
+  return null;
+}
+async function buscarFacturaExtra(d){
+  state._facExtra=state._facExtra||{}; if(state._facExtra[d.id]) return;
+  state._facExtra[d.id]={buscando:true};
+  try{
+    let c=state._docs7; if(!c||Date.now()-c.t>300000){
+      const r=await fetch(`${WORKER_BASE}/bsale-docs?dias=7`,{headers:{"X-App-Secret":APP_SHARED_SECRET}});
+      const j=await r.json().catch(()=>({})); if(!r.ok||j.error) throw new Error("x");
+      c=state._docs7={t:Date.now(),items:Array.isArray(j.items)?j.items:[]};
+    }
+    const m=_matchFacturaEn(d,c.items);
+    state._facExtra[d.id]=m?{url:m.url,num:m.numero}:{none:true};
+    if(m&&state.view==="detalle"&&state.selectedId===d.id){ render(); setTimeout(bindDetalle,0); }
+  }catch(e){ state._facExtra[d.id]={none:true}; }
+}
 // ===== Abrir un enlace en Chrome (para imprimir facturas en la otra impresora) =====
 async function abrirEnChrome(url){
   url=String(url||""); if(!/^https?:\/\//i.test(url)){ showToast("No hay enlace de factura"); return; }
@@ -2934,8 +2967,10 @@ function renderDetalle(){
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="btn-primary" id="btnEditar">✏️ Editar</button><button class="btn-secondary" id="btnEtiquetaDirecta" style="border-color:rgba(94,234,212,.5);color:#5eead4">🖨️ Imprimir etiqueta${d.etiquetaImpresa?" ✓":""}</button><button class="btn-secondary" id="btnEtiqueta">🏷️ Ver / editar etiqueta</button><button class="btn-secondary" id="btnFichaCli">👤 Ficha del cliente</button></div>
       <div style="background:#1a1a1a;border-radius:16px;padding:20px;margin-bottom:16px;border:1px solid #2a2a2a"><div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;gap:8px"><div><div style="font-size:18px;font-weight:800">${d.nombre} <span class="btn-copy" data-copy="${(d.nombre||"").toUpperCase().replace(/"/g,"&quot;")}" data-label="Nombre" style="cursor:pointer;font-size:14px;opacity:.6">📋</span></div>${d.rut?`<div style="color:#888;font-size:13px">RUT: ${d.rut} <span class="btn-copy" data-copy="${(d.rut||"").toUpperCase().replace(/"/g,"&quot;")}" data-label="RUT" style="cursor:pointer;opacity:.6">📋</span></div>`:""}</div>${badgeDespacho(d)}</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${d.nDoc?`<span class="pill">📄 N° ${d.nDoc}</span>`:""}${d.tracking?`<span class="pill">🚚 ${d.tracking}</span>`:""}${ticketImgs.length?`<span class="pill">🧾 ${ticketImgs.length} ticket${ticketImgs.length>1?"s":""}</span>`:`<span class="pill">🧾 Sin ticket</span>`}</div><div class="row"><span class="lbl">Tipo</span><span class="val">${UP(d.tipoCompra==="importacion"?"🌏 Importación":d.tipoCompra==="mixto"?"🌏🇨🇱 Mixto (Importación + Nacional)":"🇨🇱 Compra nacional")}</span></div>${empresaLabel?`<div class="row"><span class="lbl">Empresa</span><span class="val">${UP(empresaLabel)}</span></div>`:""}<div class="row"><span class="lbl">Destino</span><span class="val">${UP(destinoLabel)}</span></div>${agenciaLabel?`<div class="row"><span class="lbl">Agencia</span><span class="val">${UP(agenciaLabel)} <span class="btn-copy" data-copy="${UP(agenciaLabel).replace(/"/g,"&quot;")}" data-label="Transporte" style="cursor:pointer;opacity:.6">📋</span></span></div>`:""}${d.direccionDestino?`<div class="row"><span class="lbl">Dirección</span><span class="val">${UP(d.direccionDestino)} <span class="btn-copy" data-copy="${UP(d.direccionDestino).replace(/"/g,"&quot;")}" data-label="Dirección" style="cursor:pointer;opacity:.6">📋</span></span></div>`:""}${d.region?`<div class="row"><span class="lbl">Región</span><span class="val">${UP(d.region)}</span></div>`:""}${d.bultos?`<div class="row"><span class="lbl">Bultos</span><span class="val">${UP(d.bultos)}</span></div>`:""}${d.telefono?`<div class="row"><span class="lbl">Teléfono</span><span class="val">${UP(d.telefono)} <span class="btn-copy" data-copy="${UP(d.telefono).replace(/"/g,"&quot;")}" data-label="Teléfono" style="cursor:pointer;opacity:.6">📋</span></span></div>`:""}${d.notas?`<div class="row"><span class="lbl">Notas</span><span class="val">${UP(d.notas)}</span></div>`:""}<div class="row"><span class="lbl">Ingresado</span><span class="val">${UP(d.fecha||"")}</span></div></div>
       <div style="font-size:13px;color:#aaa;font-weight:700;margin:16px 0 10px">DOCUMENTO ORIGINAL</div>
-      ${d.docUrl?`<a href="${escapeHtml(d.docUrl)}" target="_blank" rel="noopener" class="btn-secondary" style="display:block;text-align:center;text-decoration:none;padding:12px;margin:0 0 12px;border-radius:14px;font-weight:800">📄 Ver factura en Bsale</a>`:""}
-      ${d.docUrl?`<button type="button" class="btn-secondary" id="btnFacturaChrome" style="display:block;width:100%;text-align:center;padding:12px;margin:0 0 12px;border-radius:14px;font-weight:800">🖨️ Imprimir factura en Chrome</button>`:""}
+      ${(()=>{ const fi=facturaInfo(d); if(!fi||!fi.url) return ""; const cot=fi.tipo==="cotizacion"; const bs="display:block;text-align:center;text-decoration:none;padding:12px;margin:0 0 12px;border-radius:14px;font-weight:800;width:100%";
+        return `<a href="${escapeHtml(fi.url)}" target="_blank" rel="noopener" class="btn-secondary" style="${bs}">📄 Ver ${cot?"cotización":"factura"} en Bsale${fi.num&&!cot?" · N° "+escapeHtml(fi.num):""}</a>
+        <button type="button" class="btn-secondary" id="btnFacturaChrome" style="${bs}">🖨️ Imprimir ${cot?"cotización":"factura"} en Chrome</button>
+        ${cot?`<div style="font-size:12px;color:#fbbf24;margin:-6px 0 12px;line-height:1.4">⚠️ Este despacho viene de una cotización y todavía no encuentro su factura en Bsale. Apenas se facture, aquí aparecerá la factura.</div>`:""}`; })()}
       ${docImg?`<div class="gallery"><div class="thumb" data-doc-open="1"><img src="${docImg}" alt="Documento" /><div class="thumb-label">Documento</div></div></div>`:cargandoImgs?`<div style="color:#777;font-size:13px;margin-bottom:16px">⏳ Cargando foto...</div>`:`<div style="color:#555;font-size:13px;margin-bottom:16px">Sin documento adjunto.</div>`}
       ${(Array.isArray(d.productos)&&d.productos.length)?`<div style="font-size:13px;color:#aaa;font-weight:700;margin:16px 0 10px">⚠️ PRODUCTOS (VERIFICA EL CÓDIGO)</div><div style="margin-bottom:16px">${d.productos.map(p=>`<div style="background:#1a1a1a;border:1px solid #3b2400;border-radius:12px;padding:10px 14px;margin-bottom:8px"><div style="font-size:16px;font-weight:900;color:#ff8c00;letter-spacing:.5px">${p.codigo||"(sin código)"}${empresaDeProducto(d,p)?` <span style="font-size:11px;font-weight:800;color:#ccc;background:#111;border:1px solid #3b2400;border-radius:999px;padding:2px 8px;vertical-align:middle">🏭 ${empresaDeProducto(d,p)}</span>`:""}</div>${p.codigo&&state.ubic?(()=>{const _c=String(p.codigo).trim(),t=ubicacionDe(_c),sk=stockDe(_c);return `<div style="display:flex;flex-wrap:wrap;gap:3px 12px;font-size:13px;font-weight:800;margin-top:4px">${t?`<span style="color:#5eead4">📍 ${escapeHtml(t)}</span>`:`<span style="color:#6b7280;font-weight:600">📍 sin ubicación registrada</span>`}${sk!==null?`<span style="color:${sk<=0?"#f87171":sk<=2?"#fbbf24":"#6ee7b7"}">📦 Stock: ${sk}</span>`:""}</div>`;})():""}${p.descripcion?`<div style="font-size:12px;color:#bbb;margin-top:2px">${p.descripcion}</div>`:""}${(empresaDeProducto(d,p)&&getAgencyLabel(d))?`<div style="font-size:12px;color:#3b82f6;font-weight:800;margin-top:4px">🚚 Se despacha por: ${escapeHtml(getAgencyLabel(d))}</div>`:""}</div>`).join("")}</div>`:""}
       ${(d.tipoCompra==="nacional"||d.tipoCompra==="mixto")&&d.estado==="pendiente"?`
@@ -2981,7 +3016,10 @@ function bindDetalle(){
   };
   const btnEtqD=document.getElementById("btnEtiquetaDirecta"); if(btnEtqD) btnEtqD.onclick=()=>abrirEtiqueta(d,true);
   const btnEtq=document.getElementById("btnEtiqueta"); if(btnEtq) btnEtq.onclick=()=>abrirEtiqueta(d);
-  const btnCh=document.getElementById("btnFacturaChrome"); if(btnCh) btnCh.onclick=()=>abrirEnChrome(d.docUrl);
+  { const fi=facturaInfo(d);
+    if(fi&&fi.tipo==="cotizacion") buscarFacturaExtra(d);
+    if(fi&&fi.tipo==="factura"&&fi.fuente==="cruce"&&fi.url&&d.facturaUrl!==fi.url){ state._facPersist=state._facPersist||{}; if(!state._facPersist[d.id]){ state._facPersist[d.id]=1; dbActualizar({...d,facturaUrl:fi.url,facturaNum:fi.num||"",historial:addHistory(d,"Factura vinculada",fi.num?"N° "+fi.num:"")}); } } }
+  const btnCh=document.getElementById("btnFacturaChrome"); if(btnCh) btnCh.onclick=()=>{ const fi=facturaInfo(d); abrirEnChrome(fi&&fi.url); };
   const btnFc=document.getElementById("btnFichaCli"); if(btnFc) btnFc.onclick=()=>abrirFichaCliente(d);
   
   const btnGuardarTracking=document.getElementById("btnGuardarTracking");
