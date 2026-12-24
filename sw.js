@@ -1,7 +1,7 @@
 // Service worker del Catálogo Colderman
 // - App (index, config, iconos): primero internet, y si no hay, la última copia guardada.
 // - Fotos (weserv.nl): primero la copia guardada (carga instantánea y funciona sin internet).
-const SHELL = 'colderman-shell-v5';
+const SHELL = 'colderman-shell-v6';
 const IMGS = 'colderman-img-v1';
 const MAX_IMGS = 400;
 

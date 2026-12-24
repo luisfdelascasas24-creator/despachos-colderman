@@ -915,7 +915,7 @@ function renderCot() {
       <input class="sm" type="text" inputmode="decimal" placeholder="Dcto ${cot.desc || 0}%" value="${it.desc !== undefined && it.desc !== null && it.desc !== '' ? esc(it.desc) : ''}" oninput="cotDescItem(${i},this)">
       <button class="cot-del" onclick="cotDel(${i})">Quitar</button></div><div class="ult" id="ult${i}"></div></div>`;
   }).join('');
-  body.innerHTML = `<div class="cot"><h3>Productos</h3>${items}
+  body.innerHTML = `<div class="cot"><h3>Productos <small style="font-weight:400;color:#999;font-size:11px">v7b</small></h3>${items}
     <h3>Cliente</h3><div class="cot-card" id="cotCliente"></div>
     <h3>Descuento y observaciones</h3><div class="cot-card"><div class="cot-row" style="margin-bottom:10px"><span style="font-size:13.5px;font-weight:600">Descuento general</span><input class="sm" style="margin-left:auto" type="text" inputmode="decimal" placeholder="0 %" value="${esc(cot.desc || '')}" oninput="cotDescGlobal(this)"></div>
       <textarea rows="2" maxlength="300" placeholder="Observaciones (ej: pago contra entrega, válida 7 días)" oninput="cotObs(this)">${esc(cot.obs || '')}</textarea></div>
